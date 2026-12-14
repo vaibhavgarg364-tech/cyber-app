@@ -1,14 +1,27 @@
-import { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Search, AlertTriangle, CheckCircle, XCircle, Loader2, Globe, Shield,
-  Clock, Info, Lock, Unlock, Zap, Database, Eye, AlertCircle, ChevronDown, ChevronUp,
+  Link2,
+  AlertTriangle,
+  CheckCircle,
+  XCircle,
+  Globe,
+  Shield,
+  Clock,
+  Info,
+  Lock,
+  Unlock,
+  Zap,
+  Database,
+  Eye,
+  AlertCircle,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { useLang } from '../context/LanguageContext';
 import { scanLink } from '../api';
 import { recordUserActivity } from '../lib/userStats';
-
-// ─── Types ───────────────────────────────────────────────────────────────────
+import LinkForm from '../components/LinkForm';
+import { PageHeader, PageShell, Surface } from '../components/ui/DesignSystem';
 
 type OverallStatus = 'Trusted' | 'Low Risk' | 'Moderate Risk' | 'Suspicious' | 'Dangerous' | 'Blocked' | 'Unknown';
 
@@ -36,24 +49,21 @@ interface ApiStatus {
 }
 
 interface ScanResult {
-  // Core structured fields (new)
   normalizedUrl: string;
   originalInput: string;
   hostname: string;
   overallStatus: OverallStatus;
-  riskScore: number;
-  confidencePercent: number;
+  riskScore: number | null;
+  confidencePercent: number | null;
   confidenceLabel: string;
   technicalChecks: TechnicalCheck[];
   scoreFactors: ScoreFactor[];
   threatIndicators: string[];
   apiStatus: ApiStatus;
   recommendations: string[];
-  // Domain info
   domainAge: string;
   connectionStatus: string;
   invalidDomain: boolean;
-  // VirusTotal stats (legacy, still shown)
   maliciousCount: number;
   suspiciousCount: number;
   safeCount: number;
@@ -61,221 +71,194 @@ interface ScanResult {
   totalEngines: number;
 }
 
-// ─── Status config ────────────────────────────────────────────────────────────
-
-const statusConfig: Record<OverallStatus, {
-  icon: React.ElementType;
-  color: string;
-  textColor: string;
-  border: string;
-  bg: string;
-  badge: string;
-  labelHi: string;
-}> = {
+const statusConfig: Record<
+  OverallStatus,
+  {
+    icon: React.ElementType;
+    color: string;
+    border: string;
+    bg: string;
+    badge: string;
+    labelHi: string;
+  }
+> = {
   Trusted: {
     icon: CheckCircle,
-    color: 'text-emerald-400',
-    textColor: 'text-emerald-400',
-    border: 'border-emerald-500/30',
-    bg: 'bg-emerald-500/5',
-    badge: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40',
+    color: 'text-emerald-700',
+    border: 'border-emerald-200',
+    bg: 'bg-emerald-50',
+    badge: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
     labelHi: 'विश्वसनीय',
   },
   'Low Risk': {
     icon: CheckCircle,
-    color: 'text-green-400',
-    textColor: 'text-green-400',
-    border: 'border-green-500/30',
-    bg: 'bg-green-500/5',
-    badge: 'bg-green-500/20 text-green-300 border border-green-500/40',
+    color: 'text-emerald-700',
+    border: 'border-emerald-200',
+    bg: 'bg-emerald-50',
+    badge: 'bg-emerald-50 text-emerald-800 border border-emerald-200',
     labelHi: 'कम जोखिम',
   },
   'Moderate Risk': {
     icon: AlertCircle,
-    color: 'text-yellow-400',
-    textColor: 'text-yellow-400',
-    border: 'border-yellow-500/30',
-    bg: 'bg-yellow-500/5',
-    badge: 'bg-yellow-500/20 text-yellow-300 border border-yellow-500/40',
+    color: 'text-amber-800',
+    border: 'border-amber-200',
+    bg: 'bg-amber-50',
+    badge: 'bg-amber-50 text-amber-800 border border-amber-200',
     labelHi: 'मध्यम जोखिम',
   },
   Suspicious: {
     icon: AlertTriangle,
-    color: 'text-orange-400',
-    textColor: 'text-orange-400',
-    border: 'border-orange-500/30',
-    bg: 'bg-orange-500/5',
-    badge: 'bg-orange-500/20 text-orange-300 border border-orange-500/40',
+    color: 'text-orange-700',
+    border: 'border-orange-200',
+    bg: 'bg-orange-50',
+    badge: 'bg-orange-50 text-orange-700 border border-orange-200',
     labelHi: 'संदिग्ध',
   },
   Dangerous: {
     icon: XCircle,
-    color: 'text-red-400',
-    textColor: 'text-red-400',
-    border: 'border-red-500/30',
-    bg: 'bg-red-500/5',
-    badge: 'bg-red-500/20 text-red-300 border border-red-500/40',
+    color: 'text-red-700',
+    border: 'border-red-200',
+    bg: 'bg-red-50',
+    badge: 'bg-red-50 text-red-700 border border-red-200',
     labelHi: 'खतरनाक',
   },
   Blocked: {
     icon: Shield,
-    color: 'text-rose-400',
-    textColor: 'text-rose-400',
-    border: 'border-rose-500/30',
-    bg: 'bg-rose-500/5',
-    badge: 'bg-rose-500/20 text-rose-300 border border-rose-500/40',
+    color: 'text-rose-700',
+    border: 'border-rose-200',
+    bg: 'bg-rose-50',
+    badge: 'bg-rose-50 text-rose-700 border border-rose-200',
     labelHi: 'प्रतिबंधित',
   },
   Unknown: {
     icon: Info,
-    color: 'text-slate-400',
-    textColor: 'text-slate-400',
-    border: 'border-slate-500/30',
-    bg: 'bg-slate-500/5',
-    badge: 'bg-slate-500/20 text-slate-300 border border-slate-500/40',
+    color: 'text-veyron-secondary',
+    border: 'border-veyron-edge',
+    bg: 'bg-veyron-surface',
+    badge: 'bg-veyron-raised text-veyron-secondary border border-veyron-edge',
     labelHi: 'अज्ञात',
   },
 };
 
-// ─── Risk gauge ───────────────────────────────────────────────────────────────
-
 function RiskGauge({ score }: { score: number }) {
+  const { t } = useLang();
   const clampedScore = Math.min(100, Math.max(0, score));
   const color =
-    clampedScore <= 10 ? '#34d399'
-    : clampedScore <= 25 ? '#4ade80'
-    : clampedScore <= 45 ? '#facc15'
-    : clampedScore <= 70 ? '#fb923c'
-    : '#f87171';
+    clampedScore <= 10 ? '#047857'
+    : clampedScore <= 25 ? '#0a8966'
+    : clampedScore <= 45 ? '#b45309'
+    : clampedScore <= 70 ? '#c2410c'
+    : '#b91c1c';
 
   return (
-    <div className="flex flex-col items-center gap-1">
+    <div className="flex flex-col items-center gap-1 flex-shrink-0">
       <div className="relative w-20 h-20">
         <svg className="w-20 h-20 -rotate-90" viewBox="0 0 64 64">
-          <circle cx="32" cy="32" r="26" fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="6" />
+          <circle cx="32" cy="32" r="26" fill="none" stroke="var(--border-hairline)" strokeWidth="5" />
           <circle
             cx="32" cy="32" r="26"
             fill="none"
             stroke={color}
-            strokeWidth="6"
+            strokeWidth="5"
             strokeLinecap="round"
             strokeDasharray={`${(clampedScore / 100) * 163.4} 163.4`}
-            style={{ transition: 'stroke-dasharray 0.8s ease' }}
+            style={{ transition: 'stroke-dasharray 0.5s cubic-bezier(0.23, 1, 0.32, 1)' }}
           />
         </svg>
         <div className="absolute inset-0 flex items-center justify-center">
-          <span className="text-white font-bold text-lg font-mono">{clampedScore}</span>
+          <span className="text-veyron-ink font-semibold text-lg font-mono tabular-nums">{clampedScore}</span>
         </div>
       </div>
-      <p className="text-slate-500 text-xs">Risk Score</p>
+      <p className="text-veyron-muted text-[11px]">{t('Risk Score', 'जोखिम स्कोर')}</p>
     </div>
   );
 }
-
-// ─── Confidence bar ───────────────────────────────────────────────────────────
 
 function ConfidenceBar({ percent, label }: { percent: number; label: string }) {
+  const { t } = useLang();
   return (
     <div className="flex-1 min-w-0">
-      <div className="flex items-center justify-between mb-1">
-        <span className="text-slate-400 text-xs">Confidence</span>
-        <span className="text-white text-xs font-mono font-bold">{percent}%</span>
+      <div className="flex items-center justify-between mb-1.5">
+        <span className="text-veyron-secondary text-xs">{t('Confidence', 'विश्वास स्तर')}</span>
+        <span className="text-veyron-ink text-xs font-mono font-semibold tabular-nums">{percent}%</span>
       </div>
-      <div className="w-full h-1.5 bg-white/5 rounded-full overflow-hidden">
-        <motion.div
-          initial={{ width: 0 }}
-          animate={{ width: `${percent}%` }}
-          transition={{ duration: 0.7, ease: 'easeOut' }}
-          className="h-full rounded-full bg-gradient-to-r from-blue-500 to-cyan-400"
+      <div className="w-full h-1.5 bg-veyron-canvas rounded-full overflow-hidden border border-veyron-line">
+        <div
+          className="h-full rounded-full bg-veyron-brand transition-[width] duration-500 ease-out-strong"
+          style={{ width: `${percent}%` }}
         />
       </div>
-      <p className="text-slate-600 text-xs mt-1.5 leading-snug">{label}</p>
+      <p className="text-veyron-muted text-xs mt-1.5 leading-snug">{label}</p>
     </div>
   );
 }
 
-// ─── Card wrapper ─────────────────────────────────────────────────────────────
-
-function Card({ title, icon: Icon, children, className = '' }: {
-  title: string; icon: React.ElementType; children: React.ReactNode; className?: string;
+function ResultSection({
+  title,
+  icon: Icon,
+  children,
+}: {
+  title: string;
+  icon: React.ElementType;
+  children: React.ReactNode;
 }) {
   return (
-    <div className={`bg-white/5 backdrop-blur border border-slate-700/50 rounded-2xl p-5 ${className}`}>
-      <div className="flex items-center gap-2 mb-4">
-        <Icon className="w-4 h-4 text-cyan-400 flex-shrink-0" />
-        <p className="text-cyan-400 text-xs font-semibold uppercase tracking-wider">{title}</p>
+    <Surface className="p-5">
+      <div className="flex items-center gap-2 mb-4 pb-2.5 border-b border-veyron-line">
+        <Icon className="w-4 h-4 text-veyron-brand flex-shrink-0" strokeWidth={1.75} />
+        <h3 className="text-veyron-ink text-sm font-medium">{title}</h3>
       </div>
       {children}
-    </div>
+    </Surface>
   );
 }
 
-// ─── Section toggle ───────────────────────────────────────────────────────────
-
-function CollapsibleCard({ title, icon, children, defaultOpen = false }: {
-  title: string; icon: React.ElementType; children: React.ReactNode; defaultOpen?: boolean;
+function CollapsibleSection({
+  title,
+  icon: Icon,
+  children,
+  defaultOpen = false,
+}: {
+  title: string;
+  icon: React.ElementType;
+  children: React.ReactNode;
+  defaultOpen?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
-  const Icon = icon;
   return (
-    <div className="bg-white/5 backdrop-blur border border-slate-700/50 rounded-2xl overflow-hidden">
+    <Surface className="overflow-hidden">
       <button
+        type="button"
         onClick={() => setOpen(!open)}
-        className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-white/5 transition-colors"
+        aria-expanded={open}
+        className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-veyron-raised transition-colors"
       >
         <div className="flex items-center gap-2">
-          <Icon className="w-4 h-4 text-cyan-400" />
-          <span className="text-cyan-400 text-xs font-semibold uppercase tracking-wider">{title}</span>
+          <Icon className="w-4 h-4 text-veyron-brand" strokeWidth={1.75} />
+          <span className="text-veyron-ink text-sm font-medium">{title}</span>
         </div>
-        {open ? <ChevronUp className="w-4 h-4 text-slate-500" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
+        {open ? <ChevronUp className="w-4 h-4 text-veyron-muted" /> : <ChevronDown className="w-4 h-4 text-veyron-muted" />}
       </button>
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="overflow-hidden px-5 pb-5"
-          >
-            {children}
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
+      {open && (
+        <div className="px-5 pb-5 pt-2 border-t border-veyron-line">
+          {children}
+        </div>
+      )}
+    </Surface>
   );
 }
 
-// ─── Main component ───────────────────────────────────────────────────────────
-
-export default function LinkScanner() {
-  const [url, setUrl] = useState('');
+export default function LinkScanner({ initialUrl = '' }: { initialUrl?: string }) {
+  const [url, setUrl] = useState(initialUrl);
+  const started = useRef(false);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<ScanResult | null>(null);
   const [error, setError] = useState('');
   const { t } = useLang();
 
-  /** UX-only normalization: prepend https:// if bare domain entered */
-  function uxNormalize(raw: string): string {
-    const trimmed = raw.trim();
-    if (!trimmed) return trimmed;
-    const lower = trimmed.toLowerCase();
-    if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
-      return 'https://' + trimmed;
-    }
-    return trimmed;
-  }
-
-  const displayUrl = url.trim() ? uxNormalize(url) : '';
-  const showNormHint = url.trim() !== '' && displayUrl !== url.trim();
-
-  async function scan() {
+  const scan = useCallback(async (toSend: string) => {
+    if (loading) return;
     const raw = url.trim();
-    if (!raw) return;
-
-    // Client-side: just need something parseable to send — backend will normalize
-    const toSend = uxNormalize(raw);
-
     setLoading(true);
     setResult(null);
     setError('');
@@ -283,9 +266,11 @@ export default function LinkScanner() {
     try {
       const data = await scanLink(toSend);
 
-      // Map legacy verdict to OverallStatus when new field absent
       const overallStatus: OverallStatus = (() => {
-        if (data.overall_status) return data.overall_status as OverallStatus;
+        if (data.overall_status) {
+          return Object.prototype.hasOwnProperty.call(statusConfig, data.overall_status)
+            ? data.overall_status as OverallStatus : 'Unknown';
+        }
         const v = data.verdict?.toLowerCase();
         if (v === 'safe' || v === 'malware-free') return 'Low Risk';
         if (v === 'suspicious' || v === 'moderate') return 'Suspicious';
@@ -300,8 +285,8 @@ export default function LinkScanner() {
       const undetectedCount = Number(data.undetected_count ?? vtStats.undetected ?? 0);
       const totalEngines = Number(data.total_engines ?? 0);
 
-      const apiStatus: ApiStatus = data.api_status ?? {
-        heuristics: { configured: true, used: true, label: 'Local Heuristics' },
+      const apiStatus: ApiStatus = {
+        heuristics: { configured: true, used: Boolean(data.technical_checks?.length), label: t('Local checks', 'स्थानीय जाँच') },
         virustotal: {
           configured: Boolean(data.virusTotal?.configured),
           used: totalEngines > 0,
@@ -309,9 +294,10 @@ export default function LinkScanner() {
         },
         google_safe_browsing: {
           configured: Boolean(data.googleSafeBrowsing?.configured),
-          used: Boolean(data.googleSafeBrowsing?.configured),
+          used: Boolean(data.googleSafeBrowsing?.used),
           label: 'Google Safe Browsing',
         },
+        ...data.api_status,
       };
 
       const technicalChecks: TechnicalCheck[] = Array.isArray(data.technical_checks)
@@ -328,27 +314,31 @@ export default function LinkScanner() {
 
       const recommendations: string[] = Array.isArray(data.recommendations) && data.recommendations.length > 0
         ? data.recommendations
-        : ['No specific recommendations. Proceed with normal caution.'];
+        : [t('Confirm the link with the sender before opening it.', 'खोलने से पहले भेजने वाले से लिंक की पुष्टि करें।')];
 
-      const confidencePercent = Number(data.confidence_percent ?? Math.round((data.confidence ?? 0.4) * 100));
-      const confidenceLabel = data.confidence_label ?? (
-        confidencePercent <= 55
-          ? 'Confidence based on local analysis only'
-          : 'Confidence reflects heuristics and reputation API results'
-      );
+      const confidencePercent = typeof data.confidence_percent === 'number' ? data.confidence_percent
+        : typeof data.confidence === 'number' ? Math.round(data.confidence * 100) : null;
+      const confidenceLabel = data.confidence_label ?? '';
 
-      recordUserActivity(
-        'link',
-        ['Dangerous', 'Suspicious'].includes(overallStatus) ? 'suspicious' : 'safe',
-        threatIndicators[0] || `Scan complete — ${overallStatus}`
-      );
+      // A blocked or inconclusive scan gives no assurance that the link is safe.
+      const verdict = overallStatus === 'Dangerous' ? 'dangerous'
+        : overallStatus === 'Low Risk' || overallStatus === 'Trusted' ? 'safe' : 'suspicious';
+      const statusLabel = t(overallStatus, statusConfig[overallStatus].labelHi);
+      recordUserActivity('link', verdict, t('Link check · ', 'लिंक जाँच · ') + statusLabel);
+
+      let parsedHost = raw;
+      try {
+        parsedHost = data.hostname ?? new URL(toSend).hostname;
+      } catch {
+        parsedHost = data.hostname ?? raw;
+      }
 
       setResult({
         normalizedUrl: data.normalized_url ?? toSend,
         originalInput: data.original_input ?? raw,
-        hostname: data.hostname ?? (new URL(toSend).hostname),
+        hostname: parsedHost,
         overallStatus,
-        riskScore: Number(data.risk_score ?? 0),
+        riskScore: typeof data.risk_score === 'number' ? data.risk_score : null,
         confidencePercent,
         confidenceLabel,
         technicalChecks,
@@ -357,7 +347,7 @@ export default function LinkScanner() {
         apiStatus,
         recommendations,
         domainAge: data.domainInfo?.age || 'Unknown',
-        connectionStatus: data.connection_status || (data.invalid_domain ? 'Unreachable' : 'Reachable'),
+        connectionStatus: data.connection_status || (data.invalid_domain ? 'Unreachable' : 'Unknown'),
         invalidDomain: Boolean(data.invalid_domain),
         maliciousCount,
         suspiciousCount,
@@ -370,307 +360,249 @@ export default function LinkScanner() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [url, loading, t]);
+
+  // Only the explicit dashboard submit carries an initial URL. Hash links never launch scans.
+  useEffect(() => {
+    if (initialUrl && !started.current) {
+      started.current = true;
+      void scan(initialUrl);
+    }
+  }, [initialUrl, scan]);
 
   const sc = result ? statusConfig[result.overallStatus] ?? statusConfig['Unknown'] : null;
 
   return (
-    <div className="min-h-screen bg-[#060d1f] pt-16">
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12">
+    <PageShell maxWidth="3xl">
+      <PageHeader
+        icon={Link2}
+        title={t('Link scanner', 'लिंक स्कैनर')}
+        subtitle={t(
+          'Check for phishing, unsafe redirects and other warning signs before opening a link.',
+          'लिंक खोलने से पहले फ़िशिंग, असुरक्षित रीडायरेक्ट और खतरे के दूसरे संकेत देखें।'
+        )}
+      />
+      <LinkForm value={url} loading={loading} onScan={scan}
+        onChange={value => { setUrl(value); setResult(null); setError(''); }} />
+      <span role="status" className="sr-only">
+        {loading ? t('Scanning link', 'लिंक की जाँच जारी है') : result && sc && t(result.overallStatus, sc.labelHi)}
+      </span>
 
-        {/* Header */}
-        <div className="flex items-center gap-4 mb-8">
-          <div className="w-12 h-12 rounded-2xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center">
-            <Search className="w-6 h-6 text-blue-400" />
-          </div>
-          <div>
-            <h1 className="font-['Space_Grotesk'] text-3xl font-bold text-white">
-              {t('Link Scanner', 'लिंक स्कैनर')}
-            </h1>
-            <p className="text-slate-500 text-sm">{t('Check any URL before you click', 'क्लिक करने से पहले URL जांचें')}</p>
-          </div>
+      {error && (
+        <div role="alert" className="mt-4 p-3.5 rounded-[10px] bg-red-50 border border-red-200 text-sm text-red-800 flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 text-red-700 flex-shrink-0 mt-0.5" />
+          <span>{error}</span>
         </div>
+      )}
 
-        {/* Warning banner */}
-        <div className="bg-white/5 backdrop-blur-xl border border-orange-500/20 rounded-xl p-4 mb-8 flex gap-3">
-          <Info className="w-5 h-5 text-orange-400 flex-shrink-0 mt-0.5" />
-          <p className="text-slate-400 text-sm">
-            {t(
-              'Never click suspicious links from unknown senders. Always scan first.',
-              'अनजान लोगों के संदिग्ध लिंक पर कभी क्लिक न करें। पहले स्कैन करें।'
-            )}
-          </p>
-        </div>
+      {/* Results */}
+      {result && sc && (
+        <div className="mt-8 space-y-4 [overflow-wrap:anywhere]">
+          {/* Overall Verdict */}
+          <div className={`border rounded-card p-5 sm:p-6 ${sc.border} ${sc.bg}`}>
+            <div className="flex flex-col sm:flex-row items-start gap-5">
+              <div className="flex items-center gap-4">
+                <div className="flex flex-col items-center gap-2 flex-shrink-0">
+                  <sc.icon className={`w-9 h-9 ${sc.color}`} strokeWidth={1.75} />
+                  <span className={`px-2.5 py-0.5 rounded-[6px] text-xs font-mono font-semibold whitespace-nowrap ${sc.badge}`}>
+                    {t(result.overallStatus, sc.labelHi)}
+                  </span>
+                </div>
+                {result.riskScore !== null && !['Unknown', 'Blocked'].includes(result.overallStatus) && <RiskGauge score={result.riskScore} />}
+              </div>
 
-        {/* Input card */}
-        <motion.div
-          whileHover={{ rotateX: -2, rotateY: 2 }}
-          style={{ transformStyle: 'preserve-3d' }}
-          className="bg-white/5 backdrop-blur-xl border border-slate-700/50 rounded-2xl p-6 mb-4"
-        >
-          <label className="text-slate-400 text-sm font-medium block mb-2">
-            {t('Paste the URL to scan', 'स्कैन करने के लिए URL डालें')}
-          </label>
-          <div className="flex-1 relative">
-            <Globe className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-600" />
-            <input
-              type="text"
-              value={url}
-              onChange={e => { setUrl(e.target.value); setResult(null); setError(''); }}
-              onKeyDown={e => e.key === 'Enter' && scan()}
-              placeholder="google.com or https://example.com"
-              className="w-full bg-[#060d1f] border border-slate-700 rounded-xl pl-10 pr-4 py-3 text-white text-sm placeholder-slate-600 focus:outline-none focus:border-blue-500/50 transition-colors"
-            />
-          </div>
-          {/* UX normalization hint */}
-          {showNormHint && (
-            <p className="text-slate-600 text-xs mt-2 font-mono">
-              ↳ {t('Will scan as:', 'स्कैन होगा:')} <span className="text-slate-400">{displayUrl}</span>
-            </p>
-          )}
-        </motion.div>
+              <div className="flex-1 min-w-0 w-full space-y-3">
+                {['Unknown', 'Blocked'].includes(result.overallStatus)
+                  ? <p className="text-sm">{t('The scan could not establish the risk of this link.', 'इस लिंक का जोखिम निर्धारित नहीं हो सका।')}</p>
+                  : result.confidencePercent !== null && <ConfidenceBar percent={result.confidencePercent} label={result.confidenceLabel} />}
 
-        {/* Scan button */}
-        <button
-          onClick={scan}
-          disabled={loading || !url.trim()}
-          className="w-full flex items-center justify-center gap-3 py-4 bg-blue-500 hover:bg-blue-400 disabled:bg-slate-700 disabled:cursor-not-allowed text-white font-bold text-base rounded-xl transition-all mb-2"
-        >
-          {loading
-            ? <><Loader2 className="w-5 h-5 animate-spin" />{t('Scanning…', 'स्कैन हो रहा है…')}</>
-            : <><Shield className="w-5 h-5" />{t('Scan This Link', 'इस लिंक को स्कैन करें')}</>
-          }
-        </button>
-
-        {error && <p className="mt-3 text-sm text-red-300">{error}</p>}
-
-        {/* ── Results ─────────────────────────────────────────────────────── */}
-        <AnimatePresence>
-          {result && sc && (
-            <motion.div
-              key="results"
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 8 }}
-              transition={{ duration: 0.3 }}
-              className="mt-8 space-y-4"
-            >
-
-              {/* ── Card 1: Overall Verdict ───────────────────────────────── */}
-              <div className={`border rounded-2xl p-5 backdrop-blur-xl ${sc.border} ${sc.bg}`}>
-                <div className="flex items-start gap-4">
-                  {/* Icon + status */}
-                  <div className="flex flex-col items-center gap-2 flex-shrink-0">
-                    <sc.icon className={`w-10 h-10 ${sc.color}`} />
-                    <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${sc.badge}`}>
-                      {t(result.overallStatus, result.overallStatus === 'Trusted' ? 'विश्वसनीय'
-                        : result.overallStatus === 'Low Risk' ? 'कम जोखिम'
-                        : result.overallStatus === 'Moderate Risk' ? 'मध्यम जोखिम'
-                        : result.overallStatus === 'Suspicious' ? 'संदिग्ध'
-                        : result.overallStatus === 'Dangerous' ? 'खतरनाक'
-                        : 'अज्ञात')}
-                    </span>
+                <div className="space-y-1 pt-2 border-t border-veyron-line">
+                  <div className="flex items-start gap-2 text-xs">
+                    <span className="text-veyron-muted w-16 flex-shrink-0">{t('Input', 'इनपुट')}</span>
+                    <span className="text-veyron-secondary font-mono truncate">{result.originalInput}</span>
                   </div>
-
-                  {/* Risk gauge */}
-                  <RiskGauge score={result.riskScore} />
-
-                  {/* Confidence bar + URL info */}
-                  <div className="flex-1 min-w-0 space-y-3">
-                    <ConfidenceBar percent={result.confidencePercent} label={result.confidenceLabel} />
-
-                    {/* Original → Normalized */}
-                    <div className="space-y-1">
-                      <div className="flex items-start gap-2">
-                        <span className="text-slate-600 text-xs w-16 flex-shrink-0 pt-0.5">Input</span>
-                        <span className="text-slate-400 text-xs font-mono truncate">{result.originalInput}</span>
-                      </div>
-                      <div className="flex items-start gap-2">
-                        <span className="text-slate-600 text-xs w-16 flex-shrink-0 pt-0.5">Scanned</span>
-                        <span className="text-cyan-400 text-xs font-mono truncate">{result.normalizedUrl}</span>
-                      </div>
-                    </div>
+                  <div className="flex items-start gap-2 text-xs">
+                    <span className="text-veyron-muted w-16 flex-shrink-0">{t('Scanned', 'जाँचा गया')}</span>
+                    <span className="text-veyron-brand font-mono truncate">{result.normalizedUrl}</span>
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
 
-              {/* ── Card 2: Security Sources ──────────────────────────────── */}
-              <Card title={t('Security Sources', 'सुरक्षा स्रोत')} icon={Database}>
-                <div className="space-y-2">
-                  {[
-                    result.apiStatus.heuristics,
-                    result.apiStatus.virustotal,
-                    result.apiStatus.google_safe_browsing,
-                  ].map(src => (
-                    <div key={src.label} className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        {src.used
-                          ? <CheckCircle className="w-4 h-4 text-emerald-400 flex-shrink-0" />
-                          : <XCircle className="w-4 h-4 text-slate-600 flex-shrink-0" />
-                        }
-                        <span className={`text-sm ${src.used ? 'text-slate-300' : 'text-slate-600'}`}>
-                          {src.label}
-                        </span>
-                      </div>
-                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                        src.used
-                          ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                          : 'bg-slate-500/10 text-slate-600 border border-slate-700/50'
-                      }`}>
-                        {src.used ? 'Used' : src.configured ? 'Error' : 'Unavailable'}
-                      </span>
-                    </div>
-                  ))}
-
-                  {/* VirusTotal engine counts if available */}
-                  {result.totalEngines > 0 && (
-                    <div className="mt-3 pt-3 border-t border-white/5 grid grid-cols-4 gap-2 text-center">
-                      <div>
-                        <p className="text-red-400 font-bold text-sm">{result.maliciousCount}</p>
-                        <p className="text-slate-600 text-xs">Malicious</p>
-                      </div>
-                      <div>
-                        <p className="text-orange-400 font-bold text-sm">{result.suspiciousCount}</p>
-                        <p className="text-slate-600 text-xs">Suspicious</p>
-                      </div>
-                      <div>
-                        <p className="text-emerald-400 font-bold text-sm">{result.safeCount}</p>
-                        <p className="text-slate-600 text-xs">Clean</p>
-                      </div>
-                      <div>
-                        <p className="text-slate-400 font-bold text-sm">{result.undetectedCount}</p>
-                        <p className="text-slate-600 text-xs">Undetected</p>
-                      </div>
-                    </div>
-                  )}
+          {/* Security Sources */}
+          <ResultSection title={t('Security Sources', 'सुरक्षा स्रोत')} icon={Database}>
+            <div className="space-y-2.5">
+              {[
+                result.apiStatus.heuristics,
+                result.apiStatus.virustotal,
+                result.apiStatus.google_safe_browsing,
+              ].map((src) => (
+                <div key={src.label} className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    {src.used
+                      ? <CheckCircle className="w-4 h-4 text-emerald-700 flex-shrink-0" />
+                      : <XCircle className="w-4 h-4 text-veyron-muted flex-shrink-0" />
+                    }
+                    <span className={`text-sm ${src.used ? 'text-veyron-ink' : 'text-veyron-muted'}`}>
+                      {src.label}
+                    </span>
+                  </div>
+                  <span
+                    className={`text-xs px-2 py-0.5 rounded-[6px] font-mono ${
+                      src.used
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-veyron-raised text-veyron-muted border border-veyron-line'
+                    }`}
+                  >
+                    {src.used ? t('Used', 'उपयोग हुआ') : src.configured ? t('Not used', 'उपयोग नहीं हुआ') : t('Unavailable', 'अनुपलब्ध')}
+                  </span>
                 </div>
-              </Card>
+              ))}
 
-              {/* ── Card 3: Technical Checks ──────────────────────────────── */}
-              <Card title={t('Technical Checks', 'तकनीकी जाँच')} icon={Eye}>
-                {result.technicalChecks.length > 0 ? (
-                  <div className="space-y-2">
-                    {result.technicalChecks.map((chk, i) => (
-                      <div key={i} className="flex items-center gap-3">
-                        {chk.passed
-                          ? <CheckCircle className="w-4 h-4 text-emerald-400 flex-shrink-0" />
-                          : <XCircle className="w-4 h-4 text-red-400 flex-shrink-0" />
-                        }
-                        <div className="flex-1 min-w-0">
-                          <span className={`text-sm font-medium ${chk.passed ? 'text-slate-300' : 'text-red-300'}`}>
-                            {chk.check}
-                          </span>
-                          <span className="text-slate-600 text-xs"> — {chk.detail}</span>
-                        </div>
-                      </div>
-                    ))}
+              {result.totalEngines > 0 && (
+                <div className="mt-3 pt-3 border-t border-veyron-line grid grid-cols-2 sm:grid-cols-4 gap-2 text-center font-mono tabular-nums">
+                  <div className="bg-veyron-raised rounded-[8px] p-2">
+                    <p className="text-red-700 font-semibold text-sm">{result.maliciousCount}</p>
+                    <p className="text-veyron-muted text-[11px] font-sans">Malicious</p>
                   </div>
-                ) : (
-                  <p className="text-slate-600 text-sm">No detailed checks available.</p>
-                )}
-              </Card>
-
-              {/* ── Card 4: Threat Indicators ─────────────────────────────── */}
-              {result.threatIndicators.length > 0 && (
-                <Card title={t('Threat Indicators', 'खतरे के संकेतक')} icon={AlertTriangle}>
-                  <ul className="space-y-2">
-                    {result.threatIndicators.map((ind, i) => (
-                      <li key={i} className="flex items-start gap-2.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-orange-400 flex-shrink-0 mt-1.5" />
-                        <span className="text-slate-300 text-sm">{ind}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </Card>
-              )}
-
-              {/* ── Card 5: Score Breakdown (collapsible) ─────────────────── */}
-              {result.scoreFactors.length > 0 && (
-                <CollapsibleCard title={t('Score Breakdown', 'स्कोर विवरण')} icon={Zap} defaultOpen={false}>
-                  <div className="space-y-2">
-                    {result.scoreFactors.map((f, i) => (
-                      <div key={i} className="flex items-center justify-between">
-                        <span className="text-slate-400 text-sm">{f.factor}</span>
-                        <span className={`text-sm font-mono font-bold ${
-                          f.impact > 0 ? 'text-red-400' : 'text-emerald-400'
-                        }`}>
-                          {f.impact > 0 ? `+${f.impact}` : f.impact}
-                        </span>
-                      </div>
-                    ))}
-                    <div className="flex items-center justify-between border-t border-white/5 pt-2 mt-2">
-                      <span className="text-slate-300 text-sm font-medium">Total Risk Score</span>
-                      <span className="text-white font-bold font-mono">{result.riskScore} / 100</span>
-                    </div>
+                  <div className="bg-veyron-raised rounded-[8px] p-2">
+                    <p className="text-orange-700 font-semibold text-sm">{result.suspiciousCount}</p>
+                    <p className="text-veyron-muted text-[11px] font-sans">Suspicious</p>
                   </div>
-                </CollapsibleCard>
-              )}
-
-              {/* ── Card 6: Domain Information ───────────────────────────── */}
-              <Card title={t('Domain Information', 'डोमेन जानकारी')} icon={Globe}>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="bg-white/5 rounded-xl p-3">
-                    <p className="text-slate-500 text-xs mb-1">{t('Hostname', 'होस्टनाम')}</p>
-                    <p className="text-white text-sm font-mono truncate">{result.hostname}</p>
+                  <div className="bg-veyron-raised rounded-[8px] p-2">
+                    <p className="text-emerald-700 font-semibold text-sm">{result.safeCount}</p>
+                    <p className="text-veyron-muted text-[11px] font-sans">Clean</p>
                   </div>
-                  <div className="bg-white/5 rounded-xl p-3">
-                    <p className="text-slate-500 text-xs mb-1">{t('Protocol', 'प्रोटोकॉल')}</p>
-                    <div className="flex items-center gap-1.5">
-                      {result.normalizedUrl.startsWith('https')
-                        ? <Lock className="w-3 h-3 text-emerald-400" />
-                        : <Unlock className="w-3 h-3 text-orange-400" />
-                      }
-                      <span className={`text-sm font-medium ${
-                        result.normalizedUrl.startsWith('https') ? 'text-emerald-400' : 'text-orange-400'
-                      }`}>
-                        {result.normalizedUrl.startsWith('https') ? 'HTTPS' : 'HTTP'}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="bg-white/5 rounded-xl p-3">
-                    <div className="flex items-center gap-1 mb-1">
-                      <Clock className="w-3 h-3 text-slate-500" />
-                      <p className="text-slate-500 text-xs">{t('Domain Age', 'डोमेन आयु')}</p>
-                    </div>
-                    <p className={`text-sm font-medium ${
-                      result.domainAge.toLowerCase().includes('unknown') ? 'text-slate-400'
-                      : result.domainAge.toLowerCase().includes('day') || result.domainAge.toLowerCase().includes('new')
-                        ? 'text-red-400' : 'text-emerald-400'
-                    }`}>
-                      {result.domainAge}
-                    </p>
-                  </div>
-                  <div className="bg-white/5 rounded-xl p-3">
-                    <p className="text-slate-500 text-xs mb-1">{t('Connection', 'कनेक्शन')}</p>
-                    <p className={`text-sm font-medium ${
-                      result.invalidDomain ? 'text-red-400' : 'text-emerald-400'
-                    }`}>
-                      {result.connectionStatus || (result.invalidDomain ? 'Unreachable' : 'Reachable')}
-                    </p>
+                  <div className="bg-veyron-raised rounded-[8px] p-2">
+                    <p className="text-veyron-secondary font-semibold text-sm">{result.undetectedCount}</p>
+                    <p className="text-veyron-muted text-[11px] font-sans">Undetected</p>
                   </div>
                 </div>
-              </Card>
+              )}
+            </div>
+          </ResultSection>
 
-              {/* ── Card 7: Recommendations ──────────────────────────────── */}
-              <Card title={t('Recommendations', 'सिफारिशें')} icon={Shield}>
-                <ul className="space-y-2">
-                  {result.recommendations.map((rec, i) => (
-                    <li key={i} className="flex items-start gap-2.5">
-                      <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 mt-1.5 ${
-                        ['Dangerous', 'Suspicious'].includes(result.overallStatus)
-                          ? 'bg-orange-400'
-                          : 'bg-cyan-400'
-                      }`} />
-                      <span className="text-slate-300 text-sm">{rec}</span>
-                    </li>
-                  ))}
-                </ul>
-              </Card>
+          {/* Technical Checks */}
+          <ResultSection title={t('Technical Checks', 'तकनीकी जाँच')} icon={Eye}>
+            {result.technicalChecks.length > 0 ? (
+              <div className="space-y-2.5">
+                {result.technicalChecks.map((chk, i) => (
+                  <div key={i} className="flex items-start gap-2.5">
+                    {chk.passed
+                      ? <CheckCircle className="w-4 h-4 text-emerald-700 flex-shrink-0 mt-0.5" />
+                      : <XCircle className="w-4 h-4 text-red-700 flex-shrink-0 mt-0.5" />
+                    }
+                    <div className="flex-1 min-w-0 text-sm">
+                      <span className={`font-medium ${chk.passed ? 'text-veyron-ink' : 'text-red-700'}`}>
+                        {chk.check}
+                      </span>
+                      <span className="text-veyron-secondary text-xs"> — {chk.detail}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-veyron-muted text-sm">{t('No detailed checks available.', 'विस्तृत जाँच उपलब्ध नहीं है।')}</p>
+            )}
+          </ResultSection>
 
-            </motion.div>
+          {/* Threat Indicators */}
+          {result.threatIndicators.length > 0 && (
+            <ResultSection title={t('Threat Indicators', 'खतरे के संकेतक')} icon={AlertTriangle}>
+              <ul className="space-y-2">
+                {result.threatIndicators.map((ind, i) => (
+                  <li key={i} className="flex items-start gap-2.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-orange-400 flex-shrink-0 mt-2" />
+                    <span className="text-veyron-secondary text-sm">{ind}</span>
+                  </li>
+                ))}
+              </ul>
+            </ResultSection>
           )}
-        </AnimatePresence>
-      </div>
-    </div>
+
+          {/* Score Breakdown */}
+          {result.scoreFactors.length > 0 && result.riskScore !== null && !['Unknown', 'Blocked'].includes(result.overallStatus) && (
+            <CollapsibleSection title={t('Score Breakdown', 'स्कोर विवरण')} icon={Zap} defaultOpen={false}>
+              <div className="space-y-2">
+                {result.scoreFactors.map((f, i) => (
+                  <div key={i} className="flex items-center justify-between text-sm">
+                    <span className="text-veyron-secondary">{f.factor}</span>
+                    <span className={`font-mono font-semibold tabular-nums ${f.impact > 0 ? 'text-red-700' : 'text-emerald-700'}`}>
+                      {f.impact > 0 ? `+${f.impact}` : f.impact}
+                    </span>
+                  </div>
+                ))}
+                <div className="flex items-center justify-between border-t border-veyron-line pt-2.5 mt-2.5">
+                  <span className="text-veyron-ink text-sm font-medium">Total Risk Score</span>
+                  <span className="text-veyron-ink font-semibold font-mono tabular-nums">{result.riskScore} / 100</span>
+                </div>
+              </div>
+            </CollapsibleSection>
+          )}
+
+          {/* Domain Info */}
+          <ResultSection title={t('Domain Information', 'डोमेन जानकारी')} icon={Globe}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="bg-veyron-raised border border-veyron-line rounded-[10px] p-3">
+                <p className="text-veyron-muted text-xs mb-1">{t('Hostname', 'होस्टनाम')}</p>
+                <p className="text-veyron-ink text-sm font-mono truncate">{result.hostname}</p>
+              </div>
+              <div className="bg-veyron-raised border border-veyron-line rounded-[10px] p-3">
+                <p className="text-veyron-muted text-xs mb-1">{t('Protocol', 'प्रोटोकॉल')}</p>
+                <div className="flex items-center gap-1.5">
+                  {result.normalizedUrl.startsWith('https')
+                    ? <Lock className="w-3.5 h-3.5 text-emerald-700" />
+                    : <Unlock className="w-3.5 h-3.5 text-orange-700" />
+                  }
+                  <span className={`text-sm font-mono font-medium ${result.normalizedUrl.startsWith('https') ? 'text-emerald-700' : 'text-orange-700'}`}>
+                    {result.normalizedUrl.startsWith('https') ? 'HTTPS' : 'HTTP'}
+                  </span>
+                </div>
+              </div>
+              <div className="bg-veyron-raised border border-veyron-line rounded-[10px] p-3">
+                <div className="flex items-center gap-1 mb-1">
+                  <Clock className="w-3 h-3 text-veyron-muted" />
+                  <p className="text-veyron-muted text-xs">{t('Domain Age', 'डोमेन आयु')}</p>
+                </div>
+                <p
+                  className={`text-sm font-medium ${
+                    result.domainAge.toLowerCase().includes('unknown')
+                      ? 'text-veyron-secondary'
+                      : result.domainAge.toLowerCase().includes('day') || result.domainAge.toLowerCase().includes('new')
+                      ? 'text-red-700'
+                      : 'text-emerald-700'
+                  }`}
+                >
+                  {result.domainAge}
+                </p>
+              </div>
+              <div className="bg-veyron-raised border border-veyron-line rounded-[10px] p-3">
+                <p className="text-veyron-muted text-xs mb-1">{t('Connection', 'कनेक्शन')}</p>
+                <p className={`text-sm font-medium ${result.invalidDomain ? 'text-red-700' : 'text-veyron-secondary'}`}>
+                  {result.connectionStatus}
+                </p>
+              </div>
+            </div>
+          </ResultSection>
+
+          {/* Recommendations */}
+          <ResultSection title={t('Recommendations', 'सिफारिशें')} icon={Shield}>
+            <ul className="space-y-2">
+              {result.recommendations.map((rec, i) => (
+                <li key={i} className="flex items-start gap-2.5">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full flex-shrink-0 mt-2 ${
+                      ['Dangerous', 'Suspicious'].includes(result.overallStatus) ? 'bg-orange-400' : 'bg-veyron-brand'
+                    }`}
+                  />
+                  <span className="text-veyron-secondary text-sm leading-relaxed">{rec}</span>
+                </li>
+              ))}
+            </ul>
+          </ResultSection>
+        </div>
+      )}
+    </PageShell>
   );
 }

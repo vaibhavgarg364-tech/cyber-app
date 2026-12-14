@@ -3,15 +3,47 @@
 // In development: http://127.0.0.1:8000/api
 const PRIMARY_URL = import.meta.env.VITE_BACKEND_API_URL || 'http://127.0.0.1:8000/api';
 
-// Fallback candidates to gracefully withstand port switches and local proxies
-const CANDIDATE_URLS = [
-  PRIMARY_URL,
-  '/api',
-  'http://127.0.0.1:8000/api',
-  'http://127.0.0.1:8001/api',
-  'http://localhost:8000/api',
-  'http://localhost:8001/api',
-].filter((u, i, arr) => arr.indexOf(u) === i);
+function isLocalHostname(hostname) {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
+}
+
+function isLoopbackUrl(url) {
+  return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(\/|$)/i.test(url);
+}
+
+// Prefer same-origin /api proxy when accessed over a forwarded/remote origin so browsers
+// never hit the visitor's own loopback or fail with HTTPS mixed-content errors.
+export function getCandidateUrls(
+  hostname = typeof window !== 'undefined' ? window.location?.hostname || '' : ''
+) {
+  const isRemoteHost = Boolean(hostname) && !isLocalHostname(hostname);
+
+  if (isRemoteHost) {
+    if (isLoopbackUrl(PRIMARY_URL)) {
+      return ['/api'];
+    }
+    return [PRIMARY_URL, '/api'].filter((u, i, arr) => arr.indexOf(u) === i);
+  }
+
+  return [
+    PRIMARY_URL,
+    '/api',
+    'http://127.0.0.1:8000/api',
+    'http://127.0.0.1:8001/api',
+    'http://localhost:8000/api',
+    'http://localhost:8001/api',
+  ].filter((u, i, arr) => arr.indexOf(u) === i);
+}
+
+function isNetworkFailure(err) {
+  const msg = err?.message || '';
+  return (
+    msg.includes('fetch') ||
+    msg.includes('Failed to fetch') ||
+    msg.includes('NetworkError') ||
+    msg.includes('Load failed')
+  );
+}
 
 async function parseResponse(res) {
   let data = null;
@@ -36,7 +68,7 @@ async function parseResponse(res) {
 
 async function request(path, body) {
   let lastError = null;
-  for (const base of CANDIDATE_URLS) {
+  for (const base of getCandidateUrls()) {
     try {
       const res = await fetch(`${base}${path}`, {
         method: 'POST',
@@ -47,12 +79,7 @@ async function request(path, body) {
     } catch (networkErr) {
       lastError = networkErr;
       // If the error came from parseResponse (i.e. server answered with error status), do not failover
-      if (
-        networkErr.message &&
-        !networkErr.message.includes('fetch') &&
-        !networkErr.message.includes('Failed to fetch') &&
-        !networkErr.message.includes('NetworkError')
-      ) {
+      if (!isNetworkFailure(networkErr)) {
         throw networkErr;
       }
     }
@@ -66,7 +93,7 @@ async function request(path, body) {
 
 async function requestForm(path, formData) {
   let lastError = null;
-  for (const base of CANDIDATE_URLS) {
+  for (const base of getCandidateUrls()) {
     try {
       const res = await fetch(`${base}${path}`, {
         method: 'POST',
@@ -75,12 +102,7 @@ async function requestForm(path, formData) {
       return await parseResponse(res);
     } catch (networkErr) {
       lastError = networkErr;
-      if (
-        networkErr.message &&
-        !networkErr.message.includes('fetch') &&
-        !networkErr.message.includes('Failed to fetch') &&
-        !networkErr.message.includes('NetworkError')
-      ) {
+      if (!isNetworkFailure(networkErr)) {
         throw networkErr;
       }
     }
@@ -94,7 +116,7 @@ async function requestForm(path, formData) {
 
 export async function chatWithSaathi(message, history = [], language = 'English') {
   let lastError = null;
-  for (const base of CANDIDATE_URLS) {
+  for (const base of getCandidateUrls()) {
     const url = `${base}/chat`;
     try {
       const res = await fetch(url, {
@@ -104,7 +126,7 @@ export async function chatWithSaathi(message, history = [], language = 'English'
       });
 
       const rawText = await res.text();
-      
+
       if (!res.ok) {
         if (res.status === 429) {
           console.warn('[CyberSaathi API] Rate limited (429)');
@@ -127,12 +149,7 @@ export async function chatWithSaathi(message, history = [], language = 'English'
       return data;
     } catch (err) {
       lastError = err;
-      if (
-        err.message &&
-        !err.message.includes('fetch') &&
-        !err.message.includes('Failed to fetch') &&
-        !err.message.includes('NetworkError')
-      ) {
+      if (!isNetworkFailure(err)) {
         throw err;
       }
     }

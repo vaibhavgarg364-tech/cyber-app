@@ -1,27 +1,51 @@
 import { useState } from 'react';
-import { motion } from 'framer-motion';
-import { Mail, AlertTriangle, CheckCircle, XCircle, Loader2, Shield, Info, ExternalLink } from 'lucide-react';
+import { Mail, AlertTriangle, CheckCircle, XCircle, Shield, ExternalLink } from 'lucide-react';
 import { useLang } from '../context/LanguageContext';
 import { checkEmail } from '../api';
 import { recordUserActivity } from '../lib/userStats';
+import { ActionButton, PageHeader, PageShell, Surface } from '../components/ui/DesignSystem';
 
-type Verdict = 'clean' | 'suspicious' | 'breached' | null;
+type Verdict = 'clean' | 'incomplete' | 'breached';
+
+interface BreachRecord {
+  name?: string;
+  service?: string;
+  date?: string;
+  exposedData?: string[];
+  exposed_data?: string[];
+  source?: string;
+}
 
 interface SpamResult {
   verdict: Verdict;
-  riskScore: number;
-  breachesCount: number;
-  summary: string;
-  action: string;
-  recommendations: string[];
-  breaches: Array<{ name: string; date: string; exposedData: string[]; source?: string }>;
-  warning?: string;
+  riskScore: number | null;
+  breaches: BreachRecord[];
+  warning: boolean;
+  disposable: boolean;
 }
 
 const verdictConfig = {
-  clean: { icon: CheckCircle, color: 'text-green-400', bg: 'bg-green-500/10 border-green-500/30', label: 'NO KNOWN BREACHES', labelHi: 'कोई ज्ञात ब्रीच नहीं' },
-  suspicious: { icon: AlertTriangle, color: 'text-yellow-400', bg: 'bg-yellow-500/10 border-yellow-500/30', label: 'SUSPICIOUS', labelHi: 'संदिग्ध' },
-  breached: { icon: XCircle, color: 'text-red-400', bg: 'bg-red-500/10 border-red-500/30', label: 'BREACHED', labelHi: 'लीक हुआ' },
+  clean: {
+    icon: CheckCircle,
+    color: 'text-emerald-700',
+    bg: 'bg-emerald-50 border-emerald-200',
+    label: 'No matching breaches found',
+    labelHi: 'कोई मेल खाता डेटा लीक नहीं मिला',
+  },
+  incomplete: {
+    icon: AlertTriangle,
+    color: 'text-amber-800',
+    bg: 'bg-amber-50 border-amber-200',
+    label: 'Check incomplete',
+    labelHi: 'जाँच अधूरी है',
+  },
+  breached: {
+    icon: XCircle,
+    color: 'text-red-700',
+    bg: 'bg-red-50 border-red-200',
+    label: 'Breach records found',
+    labelHi: 'डेटा लीक के रिकॉर्ड मिले',
+  },
 };
 
 export default function SpamChecker() {
@@ -32,51 +56,50 @@ export default function SpamChecker() {
   const { t } = useLang();
 
   async function check() {
-    if (!email.trim()) return;
+    if (loading || !email.trim()) return;
     setLoading(true);
     setResult(null);
     setError('');
     try {
       const data = await checkEmail(email.trim());
-      const rawBreaches = data.breaches ?? (Array.isArray(data.breaches_found) ? data.breaches_found : data.breachesFoundRaw) ?? data.breachesFound ?? [];
-      const breachList = Array.isArray(rawBreaches) ? rawBreaches : [];
-      const breachesFound = typeof data.breaches_found === 'boolean' ? data.breaches_found : breachList.length > 0;
-      const isSafe = data.is_safe ?? data.isSafe ?? !breachesFound;
-      const riskScore = data.risk_score ?? data.riskScore ?? 0;
-      const verdict: Verdict = breachesFound ? 'breached' : isSafe ? 'clean' : 'suspicious';
-      recordUserActivity(
-        'email',
-        verdict === 'clean' ? 'safe' : verdict === 'breached' ? 'dangerous' : 'suspicious',
-        breachList.length
-          ? `Found ${breachList.length} known breach record(s).`
-          : 'No known breach records found.'
+      const rawBreaches = data.breaches ??
+        (Array.isArray(data.breaches_found) ? data.breaches_found : data.breachesFoundRaw) ??
+        data.breachesFound;
+      // Older responses include account presence results in the breach list
+      // and score. An active account by itself is not evidence of a leak.
+      const records: BreachRecord[] = Array.isArray(rawBreaches) ? rawBreaches : [];
+      const breaches = records.filter((b) =>
+        b && (b.service || b.name) && b.source !== 'Digital Footprint (OSINT)' && b.date !== 'Active Account'
       );
+      const clear = !data.warning && (data.is_safe ?? data.isSafe) === true &&
+        data.breaches_found !== true && !data.breach_count && Array.isArray(rawBreaches) && records.length === 0;
+      const verdict: Verdict = breaches.length ? 'breached' : clear ? 'clean' : 'incomplete';
+      const score = data.risk_score ?? data.riskScore;
+      if (verdict !== 'incomplete') {
+        recordUserActivity(
+          'email',
+          verdict === 'clean' ? 'safe' : 'dangerous',
+          breaches.length
+            ? t('Breach records found', 'डेटा लीक के रिकॉर्ड मिले')
+            : t('No matching breaches found', 'कोई मेल खाता डेटा लीक नहीं मिला')
+        );
+      }
       setResult({
         verdict,
-        riskScore,
-        breachesCount: breachList.length || 0,
-        summary: t(
-          data.englishSummary || 'Email breach status generated.',
-          data.hindiSummary || 'ईमेल ब्रीच स्थिति तैयार हो गई।'
-        ),
-        action: data.recommendations?.[0] || 'Change password and enable 2FA.',
-        recommendations: data.recommendations || [],
-        warning: typeof data.warning === 'string' ? data.warning : '',
-        breaches: breachList.map((b: { name?: string; service?: string; date?: string; exposedData?: string[]; exposed_data?: string[]; source?: string }) => ({
-          name: b.service || b.name || 'Unknown',
-          date: b.date || 'Unknown',
-          exposedData: b.exposed_data || b.exposedData || [],
-          source: b.source,
-        })),
+        riskScore: verdict !== 'incomplete' && !data.warning && records.length === breaches.length &&
+          Number.isFinite(score) ? score : null,
+        breaches,
+        warning: Boolean(data.warning),
+        disposable: Boolean(data.disposable_domain),
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to check email.';
       setError(
         message === 'Failed to fetch'
           ? t(
-            'Cannot reach server right now. Please try again shortly.',
-            'अभी सर्वर तक पहुंच नहीं हो पा रही है। कृपया थोड़ी देर बाद प्रयास करें।'
-          )
+              'Cannot reach server right now. Please try again shortly.',
+              'अभी सर्वर तक पहुंच नहीं हो पा रही है। कृपया थोड़ी देर बाद प्रयास करें।'
+            )
           : message
       );
     } finally {
@@ -87,175 +110,149 @@ export default function SpamChecker() {
   const vConf = result?.verdict ? verdictConfig[result.verdict] : null;
 
   return (
-    <div className="min-h-screen bg-[#060d1f] pt-16">
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12">
-        {/* Header */}
-        <div className="flex items-center gap-4 mb-8">
-          <div className="w-12 h-12 rounded-2xl bg-teal-500/10 border border-teal-500/20 flex items-center justify-center">
-            <Mail className="w-6 h-6 text-teal-400" />
+    <PageShell maxWidth="3xl">
+      <PageHeader
+        tool="spam"
+        title={t('Email breach check', 'ईमेल ब्रीच चेकर')}
+        subtitle={t(
+          'Check whether your email address appears in a known data breach.',
+          'जाँचें कि आपका ईमेल किसी ज्ञात डेटा ब्रीच में शामिल हुआ है या नहीं।'
+        )}
+      />
+
+      {/* Input */}
+      <Surface className="p-5 sm:p-6 mb-4">
+        <label htmlFor="email-breach-input" className="text-veyron-secondary text-sm font-medium block mb-2.5">
+          {t('Email address', 'ईमेल पता')}
+        </label>
+        <form className="flex flex-col sm:flex-row gap-3" onSubmit={(event) => { event.preventDefault(); check(); }}>
+          <div className="flex-1 relative">
+            <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-veyron-muted" strokeWidth={1.75} />
+            <input
+              id="email-breach-input"
+              type="email"
+              required
+              readOnly={loading}
+              aria-describedby="email-breach-help"
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                setResult(null);
+                setError('');
+              }}
+              placeholder="name@example.com"
+              className="w-full v-input pl-10 pr-4 h-11 text-sm"
+            />
           </div>
-          <div>
-            <h1 className="font-['Space_Grotesk'] text-3xl font-bold text-white">{t('Email Breach Checker', 'ईमेल ब्रीच चेकर')}</h1>
-            <p className="text-slate-500">{t('Check if your email was leaked in known breaches', 'जांचें कि आपका ईमेल डेटा लीक में शामिल था या नहीं')}</p>
-          </div>
-        </div>
-
-        {/* Info */}
-        <div className="bg-white/5 backdrop-blur-xl border border-teal-500/20 rounded-xl p-4 mb-8 flex gap-3">
-          <Info className="w-5 h-5 text-teal-400 flex-shrink-0 mt-0.5" />
-          <p className="text-slate-400 text-sm">
-            {t(
-              'Enter your email address to check whether it appears in known data breach sources.',
-              'अपना ईमेल दर्ज करें और देखें कि क्या वह किसी ज्ञात डेटा ब्रीच में आया है।'
-            )}
-          </p>
-        </div>
-
-        {/* Input */}
-        <motion.div
-          whileHover={{ rotateX: -3, rotateY: 3 }}
-          style={{ transformStyle: 'preserve-3d' }}
-          className="bg-white/5 backdrop-blur-xl border border-slate-700/50 rounded-2xl p-6 mb-6"
-        >
-          <label className="text-slate-400 text-sm font-medium block mb-2">
-            {t('Enter email address', 'ईमेल पता दर्ज करें')}
-          </label>
-          <div className="flex gap-3">
-            <div className="flex-1 relative">
-              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-600" />
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => { setEmail(e.target.value); setResult(null); }}
-                onKeyDown={(e) => e.key === 'Enter' && check()}
-                placeholder="your@email.com"
-                className="w-full bg-[#060d1f] border border-slate-700 rounded-xl pl-10 pr-4 py-3 text-white text-sm placeholder-slate-600 focus:outline-none focus:border-teal-500/50 transition-colors"
-              />
-            </div>
-          </div>
-        </motion.div>
-
-        <button
-          onClick={check}
-          disabled={loading || !email.trim()}
-          className="w-full flex items-center justify-center gap-3 py-4 bg-teal-500 hover:bg-teal-400 disabled:bg-slate-700 disabled:cursor-not-allowed text-[#060d1f] font-bold text-base rounded-xl transition-all"
-        >
-          {loading ? (
-            <><Loader2 className="w-5 h-5 animate-spin" />{t('Checking...', 'जांच हो रही है...')}</>
-          ) : (
-            <><Shield className="w-5 h-5" />{t('Check This Email', 'यह ईमेल जांचें')}</>
-          )}
-        </button>
-        {error && <p className="mt-3 text-sm text-red-300">{error}</p>}
-
-        {/* Results */}
-        {result && vConf && (
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className={`mt-8 border rounded-2xl p-6 backdrop-blur-xl ${vConf.bg}`}
+          <ActionButton
+            variant="primary"
+            size="md"
+            type="submit"
+            busyLabel={loading && t('Checking', 'जाँच जारी')}
+            disabled={!email.trim()}
+            className="h-11 px-5"
           >
-            <div className="flex items-center gap-4 mb-6 pb-6 border-b border-white/10">
-              <vConf.icon className={`w-10 h-10 ${vConf.color}`} />
-              <div className="flex-1">
-                <p className={`font-['Space_Grotesk'] text-2xl font-bold ${vConf.color}`}>
-                  {t(vConf.label, vConf.labelHi)}
-                </p>
-                <p className="text-slate-500 text-sm mt-0.5">
-                  {t(
-                    `${result.breachesCount} breach(es) found`,
-                    `${result.breachesCount} ब्रीच रिकॉर्ड मिले`
-                  )}
-                </p>
-              </div>
-              <div className="text-right">
-                <p className="text-slate-500 text-xs">{t('Risk Score', 'रिस्क स्कोर')}</p>
-                <p className={`font-['Space_Grotesk'] font-bold text-2xl ${vConf.color}`}>{result.riskScore}%</p>
-              </div>
-            </div>
+            <Shield className="w-4 h-4" strokeWidth={1.75} />
+            <span>{t('Check Email', 'ईमेल जांचें')}</span>
+          </ActionButton>
+        </form>
+        <p id="email-breach-help" className="text-veyron-secondary text-xs leading-relaxed mt-3">
+          {t(
+            'Use your own email. Veyron shares it with lookup services and may save it with the result.',
+            'अपना ही ईमेल दर्ज करें। Veyron इसे जाँच सेवाओं को भेजता है और नतीजे के साथ सहेज सकता है।'
+          )}
+        </p>
+      </Surface>
 
-            {/* Stats */}
-            <div className="grid grid-cols-2 gap-4 mb-6">
-              <div className="bg-white/5 rounded-xl p-4 text-center">
-                <p className={`font-['Space_Grotesk'] text-2xl font-bold ${vConf.color}`}>{result.breachesCount.toLocaleString()}</p>
-                <p className="text-slate-500 text-xs mt-1">{t('Breaches', 'ब्रीच')}</p>
-              </div>
-              <div className="bg-white/5 rounded-xl p-4 text-center">
-                <div className="w-full bg-slate-800 rounded-full h-2 mb-2">
-                  <div className={`h-full rounded-full transition-all duration-1000 ${result.verdict === 'clean' ? 'bg-green-400' : result.verdict === 'suspicious' ? 'bg-yellow-400' : 'bg-red-400'}`} style={{ width: `${result.riskScore}%` }} />
-                </div>
-                <p className="text-slate-500 text-xs">{t('Risk Level', 'जोखिम स्तर')}</p>
-              </div>
-            </div>
+      {error && (
+        <div role="alert" className="mt-4 p-3.5 rounded-[10px] bg-red-50 border border-red-200 text-sm text-red-800 flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 text-red-700 flex-shrink-0 mt-0.5" />
+          <span>{error}</span>
+        </div>
+      )}
 
-            <div className="bg-white/5 rounded-xl p-4 mb-4">
-              <p className="text-slate-300 text-sm">{result.summary}</p>
-            </div>
-            {result.warning ? (
-              <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-xl p-4 mb-4">
-                <p className="text-yellow-300 text-sm">{result.warning}</p>
-              </div>
-            ) : null}
+      {result && vConf && (
+        <div className={`mt-6 border rounded-card p-5 sm:p-6 ${vConf.bg}`}>
+          <div className="flex flex-wrap items-center gap-3">
+            <vConf.icon className={`w-6 h-6 ${vConf.color}`} strokeWidth={1.75} />
+            <p role="status" className={`font-display text-xl font-semibold ${vConf.color}`}>
+              {t(vConf.label, vConf.labelHi)}
+            </p>
+            {result.riskScore !== null && (
+              <p className="sm:ml-auto text-sm text-veyron-secondary tabular-nums">
+                {t('Risk score', 'जोखिम स्कोर')} · {result.riskScore}/100
+              </p>
+            )}
+          </div>
 
-            <div className="bg-white/5 rounded-xl p-4 mb-4">
-              <p className="text-cyan-400 text-sm font-semibold mb-1">{t('What to do:', 'क्या करें:')}</p>
-              <p className="text-slate-300 text-sm">{result.action}</p>
-            </div>
+          <p className="mt-3 text-veyron-ink text-sm leading-relaxed">
+            {result.verdict === 'incomplete'
+              ? t('We could not confirm whether your email was exposed. Try again later.', 'आपका ईमेल लीक हुआ है या नहीं, इसकी पुष्टि नहीं हो सकी। बाद में फिर कोशिश करें।')
+              : result.verdict === 'clean'
+              ? t('This check only covers records available to the services we queried.', 'इस जाँच में केवल उन सेवाओं के उपलब्ध रिकॉर्ड शामिल हैं जिनसे जानकारी माँगी गई थी।')
+              : t('Change affected passwords, including any you reused, and enable two-factor authentication.', 'प्रभावित और दोबारा इस्तेमाल किए गए पासवर्ड बदलें और दो-स्तरीय सुरक्षा चालू करें।')}
+          </p>
+          {result.warning && (
+            <p className="mt-2 text-amber-800 text-sm">{t(
+              'Some sources were unavailable. These results may be incomplete.',
+              'कुछ स्रोत उपलब्ध नहीं थे। नतीजे अधूरे हो सकते हैं।'
+            )}</p>
+          )}
+          {result.disposable && (
+            <p className="mt-2 text-amber-800 text-sm">{t(
+              'This looks like a temporary email address. Avoid using it for sensitive accounts.',
+              'यह अस्थायी ईमेल पता लगता है। इसे संवेदनशील खातों के लिए इस्तेमाल न करें।'
+            )}</p>
+          )}
 
-            <div className="bg-white/5 rounded-xl p-4 mb-6">
-              <p className="text-teal-400 text-sm font-semibold mb-1">{t('Breach Details:', 'ब्रीच विवरण:')}</p>
-              {result.breaches.length === 0 ? (
-                <p className="text-slate-300 text-sm mb-2">
-                  {t('No known breaches found for this email.', 'इस ईमेल के लिए कोई ज्ञात ब्रीच रिकॉर्ड नहीं मिला।')}
-                </p>
-              ) : (
-                <ul className="space-y-2 mb-2">
-                  {result.breaches.map((breach, idx) => (
-                    <li key={`${breach.name}-${idx}`} className="text-slate-300 text-sm">
-                      <span className="text-white font-medium">{breach.name}</span> ({breach.date}){' '}
-                      {t(' - Exposed: ', ' - उजागर डेटा: ')}
-                      {breach.exposedData.join(', ') || t('Unknown', 'अज्ञात')}
-                      {breach.source ? <span className="text-slate-500"> - {breach.source}</span> : null}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {result.recommendations.length > 0 && (
-                <p className="text-slate-300 text-sm mb-2">{result.recommendations.join(' | ')}</p>
-              )}
+          {result.breaches.length > 0 && (
+            <div className="mt-5 border-t border-veyron-line pt-4">
+              <h3 className="text-veyron-ink text-sm font-medium">
+                {t('Matching records', 'मेल खाते रिकॉर्ड')} · {result.breaches.length}
+              </h3>
+              <ul className="divide-y divide-veyron-line">
+                {result.breaches.map((breach, idx) => (
+                  <li key={idx} className="py-3 text-sm text-veyron-secondary [overflow-wrap:anywhere]">
+                    <span className="text-veyron-ink font-medium">{breach.service || breach.name}</span>
+                    {breach.date && <span> · {breach.date}</span>}
+                    {breach.source && <span> · {breach.source}</span>}
+                    <p className="mt-1">{(breach.exposed_data || breach.exposedData || []).join(', ') || t('Exposed data unknown', 'लीक हुई जानकारी अज्ञात है')}</p>
+                  </li>
+                ))}
+              </ul>
               <a
                 href="https://cybercrime.gov.in"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-teal-400 text-sm hover:text-teal-300 transition-colors"
+                className="inline-flex items-center gap-1.5 text-veyron-brand text-sm hover:text-veyron-deep transition-colors pt-1"
               >
-                {t('Report suspicious activity', 'संदिग्ध गतिविधि रिपोर्ट करें')}
-                <ExternalLink className="w-3.5 h-3.5" />
+                <span>{t('Report suspicious activity on cybercrime.gov.in', 'cybercrime.gov.in पर संदिग्ध गतिविधि रिपोर्ट करें')}</span>
+                <ExternalLink className="w-3.5 h-3.5 flex-shrink-0" />
               </a>
             </div>
-            
-
-          </motion.div>
-        )}
-
-        {/* Common Breach Safety Tips */}
-        <div className="mt-12">
-          <h3 className="text-slate-300 font-semibold mb-4">{t('Breach Safety Tips', 'ब्रीच सुरक्षा सुझाव')}</h3>
-          <div className="grid sm:grid-cols-2 gap-3">
-            {[
-              { pattern: t('Use unique passwords', 'अलग-अलग पासवर्ड रखें'), desc: t('Do not reuse one password across sites.', 'एक ही पासवर्ड हर जगह इस्तेमाल न करें।') },
-              { pattern: t('Enable 2FA', '2FA ऑन करें'), desc: t('Turn on two-factor authentication for critical accounts.', 'महत्वपूर्ण खातों पर दो-स्तरीय सुरक्षा चालू करें।') },
-              { pattern: t('Beware phishing', 'फिशिंग से सावधान'), desc: t('After breaches, scam emails increase significantly.', 'ब्रीच के बाद फर्जी ईमेल अक्सर बढ़ जाते हैं।') },
-              { pattern: t('Monitor accounts', 'खातों की निगरानी करें'), desc: t('Watch for unauthorized logins and reset quickly.', 'अनाधिकृत लॉगिन दिखे तो तुरंत रीसेट करें।') },
-            ].map((item, i) => (
-              <div key={i} className="bg-white/5 backdrop-blur-xl border border-slate-700/50 rounded-xl p-4">
-                <p className="text-orange-400 text-sm font-semibold mb-1">{item.pattern}</p>
-                <p className="text-slate-500 text-xs">{item.desc}</p>
-              </div>
-            ))}
-          </div>
+          )}
         </div>
-      </div>
-    </div>
+      )}
+
+      {/* Safety Tips */}
+      <section className="mt-12 pt-8 border-t border-veyron-line">
+        <h2 className="font-display text-lg font-semibold text-veyron-ink mb-4">
+          {t('Credential Protection Checklist', 'पासवर्ड एवं खाता सुरक्षा सूची')}
+        </h2>
+        <div className="grid sm:grid-cols-2 gap-3">
+          {[
+            { pattern: t('Use unique passwords', 'अलग-अलग पासवर्ड रखें'), desc: t('Never reuse one password across banking, email, and social accounts.', 'बैंकिंग, ईमेल और सोशल खातों में एक ही पासवर्ड न दोहराएं।') },
+            { pattern: t('Enable 2FA', '2FA चालू करें'), desc: t('Turn on two-factor authentication on your primary email and financial logins.', 'अपने मुख्य ईमेल और वित्तीय खातों पर दो-स्तरीय सुरक्षा चालू करें।') },
+            { pattern: t('Watch for follow-up phishing', 'फ़िशिंग ईमेल से सावधान'), desc: t('Exposed emails often receive targeted scam messages shortly after leaks.', 'डेटा लीक के बाद धोखाधड़ी वाले ईमेल अक्सर बढ़ जाते हैं।') },
+            { pattern: t('Audit active sessions', 'सक्रिय सत्र जांचें'), desc: t('Review logged-in devices and revoke unfamiliar sessions immediately.', 'लॉगिन किए गए उपकरणों की समीक्षा करें और अनजान सत्र हटाएं।') },
+          ].map((item, i) => (
+            <Surface key={i} className="p-4">
+              <p className="text-veyron-ink text-sm font-medium mb-1">{item.pattern}</p>
+              <p className="text-veyron-secondary text-xs leading-relaxed">{item.desc}</p>
+            </Surface>
+          ))}
+        </div>
+      </section>
+    </PageShell>
   );
 }

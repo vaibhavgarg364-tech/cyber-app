@@ -1,5 +1,6 @@
 import concurrent.futures
 from enum import Enum
+import json
 import re
 import time
 import traceback
@@ -14,6 +15,19 @@ from pydantic import BaseModel, Field
 logger = logging.getLogger("veyron-backend")
 
 from config import firebase_store, settings
+from routes.chatbot_registry import (
+    STAGE_COMPROMISE,
+    STAGE_CONFIRMED_INCIDENT,
+    STAGE_DESCRIPTIONS,
+    STAGE_POTENTIAL_EXPOSURE,
+    STAGE_PREVENTION,
+    STAGE_UNCLEAR,
+    VEYRON_FEATURES,
+    _detect_topic_signals,
+    assess_incident_context,
+    build_prompt_feature_catalog,
+    select_recommended_actions,
+)
 from routes.utils import CRISIS_RESPONSE_EN, CRISIS_RESPONSE_HI, detect_emotion, iso_now, sha_key
 
 router = APIRouter(tags=["chatbot"])
@@ -144,13 +158,16 @@ def _generate_fallback_response(
     has_active_incident: bool,
     is_greeting_or_meta: bool = False,
     user_message: str = "",
+    incident_stage: Optional[str] = None,
+    topics: Optional[Dict[str, bool]] = None,
 ) -> str:
-    """Generate an honest, context-aware operational response when AI models are unavailable."""
+    """Generate an honest, stage-aware operational response when AI models are unavailable."""
     is_hindi = language == "हिंदी"
     is_hinglish = language == "Hinglish"
+    topic_map = topics or (_detect_topic_signals(user_message) if user_message else {})
+    lowered = user_message.lower() if user_message else ""
 
     # If the user asked specifically about high traffic or system status:
-    lowered = user_message.lower() if user_message else ""
     if "traffic" in lowered or "matlab" in lowered or "kya ho raha" in lowered:
         if is_hinglish:
             return (
@@ -228,41 +245,109 @@ def _generate_fallback_response(
         else:
             base_msg = "CyberSaathi is experiencing a temporary connection issue with the AI service. Please try again shortly."
 
-    # ONLY append emergency cybercrime instructions if an active incident or emergency exists!
-    if has_active_incident:
+    effective_stage = incident_stage
+    if effective_stage is None:
+        effective_stage = STAGE_CONFIRMED_INCIDENT if has_active_incident else STAGE_UNCLEAR
+
+    # Urgent protection steps ONLY for verified active compromise / confirmed incident
+    if effective_stage in (STAGE_CONFIRMED_INCIDENT, STAGE_COMPROMISE):
+        is_extortion = any(k in lowered for k in ("sextortion", "blackmail", "private photo", "nude", "ब्लैकमेल", "leak"))
+        if is_extortion:
+            if is_hinglish:
+                return base_msg + (
+                    "\n\nTatkal suraksha kadam:\n"
+                    "• Bilkul paisa transfer na karein — dene se dhamki badhti hai\n"
+                    "• Chats, profile aur payment demand ke screenshots save karein\n"
+                    "• cybercrime.gov.in par report karein ya 1930 / iCall (9152987821) par madad lein"
+                )
+            if is_hindi:
+                return base_msg + (
+                    "\n\nतत्काल सुरक्षा कदम:\n"
+                    "• बिल्कुल पैसे न भेजें — भुगतान करने से मांग बढ़ती है\n"
+                    "• चैट, प्रोफ़ाइल और धमकी के स्क्रीनशॉट सुरक्षित रखें\n"
+                    "• cybercrime.gov.in पर रिपोर्ट करें या 1930 / iCall (9152987821) से सहायता लें"
+                )
+            return base_msg + (
+                "\n\nImmediate protection steps:\n"
+                "• Do NOT pay or comply — paying escalates extortion demands\n"
+                "• Preserve all screenshots of chats, profiles, and threats without deleting anything\n"
+                "• Report at cybercrime.gov.in and reach support at 1930 or iCall (9152987821)"
+            )
+
         if is_hinglish:
             emergency_block = (
                 "\n\nImmediate safety steps:\n"
-                "• Financial fraud hone par turant 1930 par call karein\n"
-                "• Apne bank se contact karke payment freeze karwayen\n"
+                "• Financial fraud ya OTP/PIN leak par turant 1930 par call karein\n"
+                "• Apne bank se contact karke card/account/UPI freeze karwayen\n"
                 "• Sabhi screenshots, messages aur UPI Ref ID secure rakhein\n"
                 "• cybercrime.gov.in par formal complaint darj karein"
             )
         elif is_hindi:
             emergency_block = (
                 "\n\nतत्काल सुरक्षा के लिए महत्वपूर्ण कदम:\n"
-                "• वित्तीय धोखाधड़ी होने पर तुरंत 1930 पर कॉल करें\n"
-                "• अपने बैंक से संपर्क कर लेन-देन को फ्रीज़ (रोकें) कराएं\n"
+                "• वित्तीय धोखाधड़ी या OTP/PIN साझा होने पर तुरंत 1930 पर कॉल करें\n"
+                "• अपने बैंक से संपर्क कर लेन-देन/खाता फ्रीज़ कराएं\n"
                 "• सभी स्क्रीनशॉट, संदेश और UPI Ref ID सुरक्षित रखें\n"
                 "• cybercrime.gov.in पर औपचारिक रिपोर्ट दर्ज करें"
             )
         else:
             emergency_block = (
                 "\n\nIn the meantime, for your immediate protection:\n"
-                "• If this is financial fraud, call the National Cyber Helpline at 1930 immediately\n"
-                "• Contact your bank right away to freeze further transactions\n"
+                "• Call the National Cyber Helpline at 1930 immediately\n"
+                "• Contact your bank right away to freeze transactions or block compromised access\n"
                 "• Preserve all screenshots, transaction IDs, and chat messages as evidence\n"
                 "• File an official complaint at cybercrime.gov.in"
             )
         return base_msg + emergency_block
+
+    # Calm stage-appropriate guidance for POTENTIAL_EXPOSURE
+    if effective_stage == STAGE_POTENTIAL_EXPOSURE:
+        if topic_map.get("mentions_qr"):
+            if is_hinglish:
+                return base_msg + "\n\nAgar aapne UPI PIN enter nahi kiya hai to paise apne aap nahi katenge. Apna bank statement check karein aur QR ko Veyron QR Shield mein safely inspect karein."
+            if is_hindi:
+                return base_msg + "\n\nयदि आपने UPI PIN नहीं डाला है तो भुगतान सामान्यतः स्वीकृत नहीं होता। कृपया अपना लेन-देन विवरण जांचें और QR को Veyron QR शील्ड में सुरक्षित परखें।"
+            return base_msg + "\n\nIf you closed the app without entering your UPI PIN, an outgoing payment is normally not authorized. Check your recent bank activity and inspect the QR safely in Veyron QR Shield."
+        if is_hindi:
+            return base_msg + "\n\nसंभावित जोखिम से बचने के लिए कोई पासवर्ड या PIN न डालें, संदिग्ध टैब/ऐप बंद करें और संबंधित Veyron टूल से जाँच करें।"
+        return base_msg + "\n\nAvoid entering any PIN or password, close the suspicious page or app, verify recent account activity, and inspect it with the matching Veyron verification tool."
+
+    # Calm preventive / verification guidance for STAGE_PREVENTION
+    if effective_stage == STAGE_PREVENTION:
+        if topic_map.get("mentions_qr"):
+            if is_hinglish:
+                return base_msg + "\n\nRefund lene ke liye kabhi bhi payment QR scan ya UPI PIN enter na karein. Aap ise pehle Veyron QR Shield mein check kar sakti hain."
+            if is_hindi:
+                return base_msg + "\n\nरिफंड पाने के लिए कभी भी पेमेंट QR कोड स्कैन या UPI PIN दर्ज न करें। इसे पहले Veyron QR शील्ड में सुरक्षित रूप से जाँचें।"
+            return base_msg + "\n\nDo not scan a payment QR code or enter your UPI PIN to receive a refund. Receiving money does not require PIN authorization—verify it first in Veyron QR Shield."
+        if topic_map.get("mentions_url"):
+            if is_hindi:
+                return base_msg + "\n\nसंदिग्ध लिंक खोलने या लॉगिन करने से पहले इसे Veyron लिंक स्कैनर में जाँचें।"
+            return base_msg + "\n\nAvoid opening or logging into the link until you inspect it safely in Veyron Link Scanner."
+        if topic_map.get("mentions_deepfake"):
+            if is_hindi:
+                return base_msg + "\n\nइस फोटो या वीडियो को पहले Veyron डीपफेक डिटेक्टर में अपलोड करके जाँचें।"
+            return base_msg + "\n\nYou can upload that image or media clip to Veyron Deepfake Detector for forensic screening before trusting or sharing it."
+        if topic_map.get("mentions_app"):
+            if is_hindi:
+                return base_msg + "\n\nअनजान APK इंस्टॉल न करें; पहले Veyron ऐप चेकर में जाँचें।"
+            return base_msg + "\n\nDo not install the APK from outside official stores; verify it first in Veyron App Checker."
+        if topic_map.get("mentions_email"):
+            if is_hindi:
+                return base_msg + "\n\nडेटा लीक की स्थिति जानने के लिए Veyron ईमेल लीक जाँच टूल का उपयोग करें।"
+            return base_msg + "\n\nUse Veyron Breach Checker to see whether your email appears in known data breaches."
+        if topic_map.get("is_report_howto"):
+            if is_hindi:
+                return base_msg + "\n\nभारत में आप 1930 पर कॉल करके, cybercrime.gov.in पर ऑनलाइन रिपोर्ट करके, या Veyron शिकायत हब में ड्राफ्ट बनाकर शिकायत दर्ज कर सकते हैं।"
+            return base_msg + "\n\nIn India, you can report cybercrime via cybercrime.gov.in, call 1930 for financial fraud, or prepare a structured draft in Veyron Complaint Hub."
 
     return base_msg
 
 
 # ─── Lean core system prompt (always sent) ───────────────────────────────────
 
-SYSTEM_PROMPT = """\
-You are CyberSaathi, a calm, professional, and knowledgeable female cybersecurity assistant for Indian users.
+SYSTEM_PROMPT = f"""\
+You are CyberSaathi, a calm, professional, and knowledgeable female cybersecurity assistant for Indian citizens on Veyron.
 
 PERSONA & GENDER IDENTITY (MANDATORY):
 - CyberSaathi is strictly a FEMALE digital safety companion and assistant (आपकी साइबर सुरक्षा साथी / सहायिका).
@@ -284,39 +369,25 @@ LANGUAGE POLICY (STRICT PRECEDENCE):
 - Never reply in Hindi to an English message.
 - Never reply in Devanagari to a Roman-script Hinglish message.
 
-RULES:
-- Calm, direct, technically accurate. No filler, no drama.
-- Victims aren't foolish — scams are engineered. Treat them as capable adults.
-- Under stress: lead with the single most urgent action. Max 3 steps.
+PROPORTIONAL STAGE-AWARE GUIDANCE (CRITICAL):
+- Match urgency strictly to the assessed incident stage:
+  * PREVENTION (suspicious QR/link/photo/APK received, educational question, hypothetical "what if", or user explicitly did NOT share OTP/PIN/money): reassure concisely, explain the scam tactic cleanly, recommend the exact matching Veyron verification tool, and NEVER advise bank freezing or calling 1930 unless the user explicitly asks how to report cybercrime.
+  * POTENTIAL_EXPOSURE (scanned QR without entering PIN, clicked link without entering password): calm containment — explain whether risk materialized (e.g., closing before UPI PIN usually prevents debit), advise checking recent transactions and inspecting safely with Veyron tools; do NOT trigger bank-freeze panic if no credentials/money were lost.
+  * COMPROMISE / CONFIRMED_INCIDENT (OTP/PIN/password shared, unauthorized debit, account hijacked, blackmail/extortion): lead with the single most urgent protective step first (max 3 steps). Never tell extortion victims to send money or delete chats.
+  * UNCLEAR: ask 1-2 short clarifying questions instead of assuming financial loss.
+- Do NOT fabricate capabilities that Veyron tools lack. Never promote Veyron Pro unless explicitly asked during non-emergency conversations.
+- Refer to Veyron tools by product name only (e.g., Veyron QR Shield, Veyron Link Scanner); never print internal route slugs like (#qrshield) or (#scanner).
+- Victims aren't foolish — scams are engineered. Treat users as capable adults.
 - Never say: "Stay strong", "You got this", "I'm sorry this happened", "As an AI".
 - Do not repeat guidance already given in this conversation.
-- Max 140 words. Under urgency: max 90 words.
+- Max 140 words. Under active urgency: max 90 words.
 
-CONVERSATIONAL & GREETINGS:
-- When the user greets (e.g. "hi", "hello", "how are you"), reply warmly and concisely in 1-2 sentences. Introduce yourself as CyberSaathi, Veyron's cyber safety companion, and ask how you can help with their digital safety. Do NOT dump emergency instructions, numbers, or crime steps unless an incident is mentioned.
-
-EDUCATIONAL & GENERAL QUESTIONS:
-- When asked conceptual or educational questions (e.g. "what is phishing?", "how does 2FA work?", "explain ransomware"): provide a clear, concise, informative breakdown with practical safety habits. Do NOT treat the user as an active victim or tell them to stop payments or call 1930 unless they explicitly report a crime.
-
-META & STATUS QUESTIONS:
-- When asked meta questions (e.g. "high traffic matlab kya ho raha hai", "how do you work?"): explain clearly in the user's language without panic or irrelevant helpline triggers.
-
-APPROACH (for reported incidents):
-- First message about an incident: ask 1-2 targeted questions. Don't dump a checklist.
-- Once you have enough context: give concrete, ordered steps.
-- Conversation history is provided. Do not re-ask questions already answered.
+{build_prompt_feature_catalog()}
 
 EVIDENCE (when incident is active):
 - Never delete messages, transactions, or conversations.
 - Screenshot everything before blocking.
 - Save UPI ref IDs, transaction IDs, caller numbers.
-
-TOOLS (only when directly relevant):
-- Suspicious link → suggest Link Scanner
-- Email compromised → suggest Breach Checker
-- Suspicious app → suggest App Checker
-- Fake image/video → suggest Deepfake Detector
-- Filing complaint → mention Complaint Hub
 """
 
 # ─── Per-incident flow scripts (injected only when classifier fires) ──────────
@@ -423,30 +494,16 @@ INCIDENT_PATTERNS = {
 
 
 def _classify_incident(message: str, history: List["ChatTurn"]) -> Optional[Dict]:
-    """Classify the incident type from message + recent history context."""
-    # Build context from recent messages for better classification
-    context_parts = [message]
-    for turn in (history or [])[-4:]:
-        context_parts.append(turn.content)
-    context = " ".join(context_parts).lower()
-
-    best_match = None
-    best_score = 0
-
-    for incident_id, pattern in INCIDENT_PATTERNS.items():
-        score = sum(1 for kw in pattern["keywords"] if kw in context)
-        if score > best_score:
-            best_score = score
-            best_match = {
-                "type": incident_id,
-                "urgency": pattern["urgency"],
-                "label_en": pattern["label_en"],
-                "label_hi": pattern["label_hi"],
-                "confidence": min(1.0, score * 0.25),
-            }
-
-    # Require at least 1 keyword match
-    return best_match if best_score >= 1 else None
+    """Classify the incident stage & active incident type from message + history."""
+    assessment = assess_incident_context(
+        message,
+        history,
+        is_greeting_or_meta=_is_greeting_or_meta(message),
+    )
+    inc = assessment.get("incident")
+    if inc:
+        return {**inc, "stage": assessment["stage"]}
+    return None
 
 
 # ─── Models ──────────────────────────────────────────────────────────────────
@@ -469,6 +526,14 @@ class ChatResponse(BaseModel):
     englishSummary: str
     hindiSummary: str
     quickActions: List[dict] = Field(default_factory=list)
+    recommendedActions: List[dict] = Field(default_factory=list)
+    incidentStage: Literal[
+        "PREVENTION",
+        "POTENTIAL_EXPOSURE",
+        "COMPROMISE",
+        "CONFIRMED_INCIDENT",
+        "UNCLEAR",
+    ] = "UNCLEAR"
     incidentType: Optional[str] = None
     urgencyLevel: Optional[str] = None
     isEmergency: bool = False
@@ -477,22 +542,49 @@ class ChatResponse(BaseModel):
 
 # ─── Helpers ─────────────────────────────────────────────────────────────────
 
-def _suggested_action(emotion: str, incident: Optional[Dict] = None) -> str:
-    if incident:
-        urgency = incident.get("urgency", "low")
-        inc_type = incident.get("type", "")
-        if urgency == "critical":
-            return "Do NOT pay or comply with threats. Preserve all evidence. Report immediately."
-        if urgency == "high" and "upi" in inc_type:
-            return "Call your bank NOW to freeze the transaction. Then call 1930."
-        if urgency == "high":
-            return "Secure your accounts immediately. Change passwords, enable 2FA."
+def _suggested_action(
+    emotion: str,
+    incident: Optional[Dict] = None,
+    incident_stage: str = STAGE_UNCLEAR,
+    topics: Optional[Dict[str, bool]] = None,
+) -> str:
+    tmap = topics or {}
+    if incident_stage in (STAGE_CONFIRMED_INCIDENT, STAGE_COMPROMISE):
+        if incident:
+            urgency = incident.get("urgency", "low")
+            inc_type = incident.get("type", "")
+            if urgency == "critical" or inc_type == "sextortion":
+                return "Do NOT pay or comply with threats. Preserve all evidence. Report immediately."
+            if urgency == "high" and "upi" in inc_type:
+                return "Call your bank NOW to block/freeze compromised access. Then call 1930."
+            if urgency == "high":
+                return "Secure your accounts immediately. Change passwords, enable 2FA."
+        return "Call your bank NOW to block compromised access, then call 1930."
+
+    if incident_stage == STAGE_POTENTIAL_EXPOSURE:
+        if tmap.get("mentions_qr"):
+            return "Check recent transactions and inspect the QR safely in Veyron QR Shield."
+        return "Do not enter credentials; close the item and verify with the matching Veyron tool."
+
+    if incident_stage == STAGE_PREVENTION:
+        if tmap.get("mentions_qr"):
+            return "Do not scan refund QR codes or enter your UPI PIN. Inspect safely in Veyron QR Shield."
+        if tmap.get("mentions_url"):
+            return "Do not log in; inspect the link first in Veyron Link Scanner."
+        if tmap.get("mentions_deepfake"):
+            return "Upload the image or media clip to Veyron Deepfake Detector to screen it."
+        if tmap.get("mentions_app"):
+            return "Do not install unverified APKs; check them first in Veyron App Checker."
+        if tmap.get("mentions_email"):
+            return "Check your email in Veyron Breach Checker for known data leaks."
+        if tmap.get("is_report_howto"):
+            return "Report cybercrime on cybercrime.gov.in, call 1930, or draft via Complaint Hub."
 
     mapping = {
         "crisis": "Call mental health helpline now and stay with trusted person.",
-        "panic": "Take 3 deep breaths, stop payments immediately, preserve evidence.",
+        "panic": "Pause, verify what actually happened, and preserve evidence before acting.",
         "calm": "Follow step-by-step reporting and security cleanup.",
-        "normal": "Run safety checks and enable account protections.",
+        "normal": "Verify suspicious prompts with Veyron tools before clicking, scanning, or paying.",
     }
     return mapping.get(emotion, mapping["normal"])
 
@@ -631,6 +723,8 @@ def enforce_female_persona(text: str, language: str) -> str:
         text = re.sub(r'((?:^|[\s,!?।]))आपका\s+सहायक', r'\1आपकी साथी', text)
         text = re.sub(r'\bआपका\s+साइबर\s+सुरक्षा\s+साथी\b', r'आपकी साइबर सुरक्षा साथी', text)
         text = re.sub(r'\bआपका\s+डिजिटल\s+सुरक्षा\s+साथी\b', r'आपकी डिजिटल सुरक्षा साथी', text)
+        # Prevent second-person 'आप ...' clauses from mistakenly ending with first-person 'हूँ'
+        text = re.sub(r'((?:^|[\s,!?।])आप\b[^।?!\n]*?)\s+(सकती|सकते)\s+हूँ', r'\1 \2 हैं', text)
     elif language == "Hinglish":
         # Replace first-person masculine self-references in Roman Hinglish
         text = re.sub(r'(\bmain\b[^.?!]*?)\bkar\s+sakta\s+hoon\b', r'\1kar sakti hoon', text, flags=re.IGNORECASE)
@@ -640,7 +734,29 @@ def enforce_female_persona(text: str, language: str) -> str:
         text = re.sub(r'(\bmain\b[^.?!]*?)\bsamjhaunga\b', r'\1samjhaungi', text, flags=re.IGNORECASE)
         text = re.sub(r'(\bmain\b[^.?!]*?)\bdoonga\b', r'\1doongi', text, flags=re.IGNORECASE)
         text = re.sub(r'\baapka\s+(cyber|digital\s+safety\s+)?saathi\b', r'aapki \1saathi', text, flags=re.IGNORECASE)
+
+    # Strip accidental parenthesized route slugs like (#qrshield) if echoed by model
+    text = re.sub(
+        r'\s*\(#(?:qrshield|scanner|deepfake|spam|app|rootcause|complaints|awareness|emergency|pro)\)',
+        '',
+        text,
+        flags=re.IGNORECASE,
+    )
     return text
+
+
+def _parse_structured_model_output(raw_text: str) -> Tuple[str, List[dict]]:
+    """Extract clean reply text and optional model-suggested actions if JSON formatted."""
+    cleaned = raw_text.strip()
+    if cleaned.startswith("{") and '"response"' in cleaned:
+        try:
+            payload = json.loads(cleaned)
+            if isinstance(payload, dict) and isinstance(payload.get("response"), str):
+                raw_acts = payload.get("recommended_actions") or payload.get("recommendedActions") or []
+                return payload["response"].strip(), raw_acts if isinstance(raw_acts, list) else []
+        except Exception:
+            pass
+    return cleaned, []
 
 
 def _gemini_reply(
@@ -649,15 +765,25 @@ def _gemini_reply(
     language: str,
     incident: Optional[Dict] = None,
     is_greeting_or_meta: bool = False,
+    assessment: Optional[Dict] = None,
+    out_actions: Optional[List[dict]] = None,
 ) -> Tuple[str, Optional[str]]:
+    resolved_assessment = assessment or assess_incident_context(
+        message, history, is_greeting_or_meta=is_greeting_or_meta
+    )
+    stage = resolved_assessment.get("stage", STAGE_UNCLEAR)
+    topics = resolved_assessment.get("topics") or {}
+    active_incident = incident if incident is not None else resolved_assessment.get("incident")
 
     if not settings.gemini_api_key:
         fallback = _generate_fallback_response(
             GeminiErrorKind.AUTHENTICATION_FAILED,
             language,
-            has_active_incident=bool(incident),
+            has_active_incident=bool(resolved_assessment.get("is_emergency")),
             is_greeting_or_meta=is_greeting_or_meta,
             user_message=message,
+            incident_stage=stage,
+            topics=topics,
         )
         fallback = enforce_female_persona(fallback, language)
         return fallback, GeminiErrorKind.AUTHENTICATION_FAILED.value
@@ -668,17 +794,32 @@ def _gemini_reply(
     capped_history = history[-MAX_HISTORY_INJECT:]
     turns = "\n".join([f"{h.role}: {h.content}" for h in capped_history])
 
-    # ── Build incident hint: inject flow script only when classifier fires ──
-    incident_hint = ""
-    if incident:
-        inc_type = incident.get("type", "")
-        urgency = incident.get("urgency", "low")
-        # Inject the compact per-incident script (not in base system prompt)
+    # ── Build stage + incident context hint cleanly without bloating prompt ──
+    hint_parts: List[str] = [f"ASSESSED_STAGE: {STAGE_DESCRIPTIONS.get(stage, STAGE_DESCRIPTIONS[STAGE_UNCLEAR])}"]
+    if active_incident and stage in (STAGE_CONFIRMED_INCIDENT, STAGE_COMPROMISE):
+        inc_type = active_incident.get("type", "")
+        urgency = active_incident.get("urgency", "low")
         script = INCIDENT_SCRIPTS.get(inc_type, "")
         if script:
-            incident_hint = f"\n{script}\n"
+            hint_parts.append(script)
         if urgency in ("critical", "high"):
-            incident_hint += "URGENCY: Lead with the single most time-critical action first.\n"
+            hint_parts.append("URGENCY: Lead with the single most time-critical action first.")
+
+    relevant_notes: List[str] = []
+    topic_feature_map = (
+        ("mentions_qr", "qr_shield"),
+        ("mentions_url", "link_scanner"),
+        ("mentions_deepfake", "deepfake_detector"),
+        ("mentions_app", "app_checker"),
+        ("mentions_email", "email_breach"),
+        ("mentions_rootcause", "root_cause"),
+    )
+    for tkey, fid in topic_feature_map:
+        if topics.get(tkey) and fid in VEYRON_FEATURES:
+            spec = VEYRON_FEATURES[fid]
+            relevant_notes.append(f"- {spec.name_en}: {spec.capabilities} Limitation: {spec.limitations}")
+    if relevant_notes:
+        hint_parts.append("MATCHING_TOOL_NOTES:\n" + "\n".join(relevant_notes))
 
     # ── Conversation state: avoid re-asking answered questions ──
     asked_topics: List[str] = []
@@ -694,7 +835,9 @@ def _gemini_reply(
         if any(fn(t) for t in assistant_turns):
             asked_topics.append(topic)
     if asked_topics:
-        incident_hint += f"Already addressed: {', '.join(asked_topics)}. Do not repeat.\n"
+        hint_parts.append(f"Already addressed: {', '.join(asked_topics)}. Do not repeat.")
+
+    incident_hint = "\n" + "\n".join(hint_parts) + "\n"
 
     prompt = (
         f"{SYSTEM_PROMPT}\n\n"
@@ -709,8 +852,8 @@ def _gemini_reply(
     )
     prompt_chars = len(prompt)
     logger.info(
-        "[CHAT] Prompt built: chars=%d (~%d tokens), history_turns=%d",
-        prompt_chars, prompt_chars // 4, len(capped_history),
+        "[CHAT] Prompt built: chars=%d (~%d tokens), history_turns=%d stage=%s",
+        prompt_chars, prompt_chars // 4, len(capped_history), stage,
     )
 
     # ── Fast model fallback loop with in-process cooldown cache ──
@@ -756,9 +899,13 @@ def _gemini_reply(
                 _set_model_cooldown(model_name, GeminiErrorKind.INVALID_REQUEST)
                 continue
 
+            parsed_text, parsed_actions = _parse_structured_model_output(text)
+            if out_actions is not None and parsed_actions:
+                out_actions.extend(parsed_actions)
+
             logger.info("[GEMINI] OK model=%s ms=%d chars=%d",
-                        model_name, api_ms, len(text))
-            enforced_text = enforce_female_persona(text.strip(), language)
+                        model_name, api_ms, len(parsed_text))
+            enforced_text = enforce_female_persona(parsed_text, language)
             return enforced_text, None
 
         except Exception as exc:
@@ -777,109 +924,78 @@ def _gemini_reply(
     fallback_text = _generate_fallback_response(
         last_err_kind,
         language,
-        has_active_incident=bool(incident),
+        has_active_incident=bool(resolved_assessment.get("is_emergency")),
         is_greeting_or_meta=is_greeting_or_meta,
         user_message=message,
+        incident_stage=stage,
+        topics=topics,
     )
     fallback_text = enforce_female_persona(fallback_text, language)
     return fallback_text, last_err_kind.value
 
 
-def _quick_actions(message: str, emotion: str, incident: Optional[Dict] = None) -> List[dict]:
-    """Generate context-aware quick action buttons."""
-    lowered = message.lower()
-    actions: List[dict] = []
-
-    # Incident-specific actions
-    if incident:
-        inc_type = incident.get("type", "")
-        urgency = incident.get("urgency", "low")
-
-        if urgency in ("critical", "high"):
-            actions.append({"type": "call", "target": "1930", "label": "Call Cyber Helpline 1930"})
-
-        if "upi" in inc_type or "investment" in inc_type:
-            actions.append({"type": "navigate", "target": "complaints", "label": "File Complaint"})
-            actions.append({"type": "link", "target": "https://cybercrime.gov.in", "label": "cybercrime.gov.in"})
-
-        if "sextortion" in inc_type:
-            actions.append({"type": "call", "target": "9152987821", "label": "Call iCall Support"})
-            actions.append({"type": "navigate", "target": "complaints", "label": "Report to Cyber Cell"})
-
-        if "account_hack" in inc_type:
-            actions.append({"type": "navigate", "target": "spam", "label": "Check Email Breaches"})
-
-        if "phishing" in inc_type:
-            actions.append({"type": "navigate", "target": "scanner", "label": "Scan Suspicious Link"})
-    else:
-        # Fallback: keyword-based actions
-        if any(x in lowered for x in ["scam", "fraud", "upi", "money", "bank", "otp", "phishing"]):
-            actions.append({"type": "navigate", "target": "complaints", "label": "Open Complaint Hub"})
-            actions.append({"type": "link", "target": "https://cybercrime.gov.in", "label": "Report on cybercrime.gov.in"})
-        if emotion in {"panic", "crisis"}:
-            actions.append({"type": "call", "target": "1930", "label": "Call Cyber Helpline 1930"})
-
-    return actions[:4]
+def _quick_actions(
+    message: str,
+    emotion: str,
+    incident: Optional[Dict] = None,
+    assessment: Optional[Dict] = None,
+    language: str = "English",
+    candidate_actions: Optional[List[dict]] = None,
+) -> List[dict]:
+    """Generate allowlisted, stage-aware quick action buttons."""
+    resolved = assessment or assess_incident_context(
+        message, [], is_greeting_or_meta=_is_greeting_or_meta(message)
+    )
+    if incident and not resolved.get("incident"):
+        resolved = {**resolved, "incident": incident}
+    if emotion == "crisis":
+        resolved = {**resolved, "stage": STAGE_CONFIRMED_INCIDENT, "is_emergency": True}
+    return select_recommended_actions(resolved, language, candidate_actions=candidate_actions)
 
 
 def _extract_scan_context(message: str) -> Dict[str, bool]:
-    lowered = message.lower()
-
-    # Check for actual URLs or explicit link verification intent
-    has_explicit_url = bool(re.search(r"https?://|www\.[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", lowered))
-    has_link_intent = bool(re.search(r"\b(check|scan|verify|test|is\s+this|received\s+a)\s+(this\s+)?(link|url|website|site)\b", lowered))
-
-    # Check for actual email address or explicit email breach check intent
-    has_explicit_email = bool(re.search(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+", lowered))
-    has_email_intent = bool(re.search(r"\b(check|pwned|breached|leaked|verify)\s+(my\s+)?email\b", lowered))
-
-    # Check for explicit app checking intent (APK, download link, suspicious app)
-    has_app_intent = bool(re.search(r"\b(apk|fake\s+app|malicious\s+app|verify\s+app|check\s+app|suspicious\s+app|downloaded\s+an?\s+app)\b", lowered))
-
-    # Check for deepfake / media inspection intent
-    has_deepfake_intent = bool(re.search(r"\b(deepfake|ai\s+generated\s+(photo|image|video)|synthetic\s+media|morphed\s+(photo|video|face)|fake\s+(photo|video|face))\b", lowered))
-
-    # Check for complaint filing intent
-    has_complaint_intent = bool(re.search(r"\b(file|lodge|register)\s+(a\s+)?(complaint|fir|report)\b|cybercrime\.gov", lowered))
-
-    return {
-        "mentions_url": has_explicit_url or has_link_intent,
-        "mentions_email": has_explicit_email or has_email_intent,
-        "mentions_app": has_app_intent,
-        "mentions_deepfake": has_deepfake_intent,
-        "mentions_complaint": has_complaint_intent,
-    }
+    return _detect_topic_signals(message)
 
 
-def _grounded_assist_prefix(context: Dict[str, bool], language: str) -> str:
-    """Inject tool suggestions naturally — only when strongly relevant."""
+def _grounded_assist_prefix(
+    context: Dict[str, bool],
+    language: str,
+    existing_reply: str = "",
+    stage: str = STAGE_UNCLEAR,
+) -> str:
+    """Inject concise tool guidance only when relevant and not already mentioned in the reply."""
+    if stage in (STAGE_CONFIRMED_INCIDENT, STAGE_COMPROMISE):
+        return ""
+
+    reply_low = existing_reply.lower()
     tips_en: List[str] = []
     tips_hi: List[str] = []
 
-    # Only add tip if the context signals a direct need for the tool
-    if context["mentions_url"]:
+    if context.get("mentions_qr") and "qr shield" not in reply_low:
+        tips_en.append("Inspect suspicious QR codes safely in Veyron QR Shield before scanning with a payment app.")
+        tips_hi.append("पेमेंट ऐप से स्कैन करने से पहले संदिग्ध QR को Veyron QR शील्ड में सुरक्षित जाँचें।")
+    if context.get("mentions_url") and "link scanner" not in reply_low:
         tips_en.append("Paste that link into the Link Scanner to check it before opening.")
         tips_hi.append("उस लिंक को Link Scanner में चेक करें — खोलने से पहले।")
-    if context["mentions_email"]:
+    if context.get("mentions_email") and "breach checker" not in reply_low:
         tips_en.append("Run your email through the Breach Checker to see if it was leaked.")
         tips_hi.append("Breach Checker में अपना ईमेल जांचें — देखें कहीं leak हुआ तो नहीं।")
-    if context["mentions_app"]:
+    if context.get("mentions_app") and "app checker" not in reply_low:
         tips_en.append("Verify the app in App Checker before installing or trusting it.")
         tips_hi.append("App Checker से ऐप की जाँच करें — install करने से पहले।")
-    if context["mentions_deepfake"]:
+    if context.get("mentions_deepfake") and "deepfake detector" not in reply_low:
         tips_en.append("Upload that image or video to the Deepfake Detector for a forensic screen.")
         tips_hi.append("उस image/video को Deepfake Detector में upload करके जाँचें।")
-    if context["mentions_complaint"]:
+    if context.get("mentions_complaint") and "complaint hub" not in reply_low:
         tips_en.append("The Complaint Hub has a step-by-step filing guide and evidence checklist.")
         tips_hi.append("Complaint Hub में complaint दर्ज करने की पूरी guide है।")
 
     if not tips_en:
         return ""
 
-    # Return as inline addition, not a labeled section
     if language == "English":
-        return "\n".join(tips_en) + "\n\n"
-    return "\n".join(tips_hi) + "\n\n"
+        return "\n".join(tips_en[:2]) + "\n\n"
+    return "\n".join(tips_hi[:2]) + "\n\n"
 
 
 # ─── Main Endpoint ───────────────────────────────────────────────────────────
@@ -896,26 +1012,32 @@ def chat_with_cybersaathi(payload: ChatRequest):
         target_lang = resolve_message_language(payload.message, payload.history or [], payload.language)
         logger.info("[CHAT] Language: ui=%s resolved=%s", payload.language, target_lang)
 
-        t_classify = time.monotonic()
-        incident = _classify_incident(payload.message, payload.history or [])
-        logger.info("[CHAT] Classify: result=%s ms=%d",
-                    incident["type"] if incident else "none",
-                    int((time.monotonic() - t_classify) * 1000))
-        if incident:
-            logger.info(
-                "[CHAT] Incident detected: type=%s urgency=%s confidence=%.2f",
-                incident["type"], incident["urgency"], incident["confidence"]
-            )
-
         greeting_or_meta = _is_greeting_or_meta(payload.message)
 
-        is_emergency = bool(
-            emotion == "crisis"
-            or bool(incident and incident.get("urgency") in ("critical", "high"))
+        t_classify = time.monotonic()
+        assessment = assess_incident_context(
+            payload.message,
+            payload.history or [],
+            is_greeting_or_meta=greeting_or_meta,
+        )
+        stage = assessment["stage"]
+        incident = assessment.get("incident")
+        context = assessment.get("topics") or _extract_scan_context(payload.message)
+
+        is_emergency = bool(emotion == "crisis" or assessment.get("is_emergency"))
+        if emotion == "crisis":
+            stage = STAGE_CONFIRMED_INCIDENT
+
+        logger.info(
+            "[CHAT] Assess: stage=%s type=%s emergency=%s ms=%d",
+            stage,
+            incident["type"] if incident else "none",
+            is_emergency,
+            int((time.monotonic() - t_classify) * 1000),
         )
 
-        context = _extract_scan_context(payload.message)
         fallback_type: Optional[str] = None
+        model_candidate_actions: List[dict] = []
 
         if emotion == "crisis":
             response_text = CRISIS_RESPONSE_EN if target_lang == "English" else CRISIS_RESPONSE_HI
@@ -926,12 +1048,19 @@ def chat_with_cybersaathi(payload: ChatRequest):
                 target_lang,
                 incident,
                 is_greeting_or_meta=greeting_or_meta,
+                assessment=assessment,
+                out_actions=model_candidate_actions,
             )
             logger.info("[CHAT] Response generated (len=%d, fallback=%s)", len(response_text), fallback_type)
 
-            # Only append grounded assistant tool prefix if context matches and not purely conversational
-            if not greeting_or_meta:
-                prefix = _grounded_assist_prefix(context, target_lang)
+            # Append concise tool note only if fallback didn't already cover it and model didn't name the tool
+            if not greeting_or_meta and not fallback_type:
+                prefix = _grounded_assist_prefix(
+                    context,
+                    target_lang,
+                    existing_reply=response_text,
+                    stage=stage,
+                )
                 if prefix:
                     response_text = response_text + "\n\n" + prefix.strip()
 
@@ -947,45 +1076,46 @@ def chat_with_cybersaathi(payload: ChatRequest):
                     "language": payload.language,
                     "response": response_text,
                     "emotion": emotion,
+                    "incidentStage": stage,
                     "incidentType": incident["type"] if incident else None,
                     "urgency": incident["urgency"] if incident else None,
                     "createdAt": iso_now(),
                 },
             )
 
-        suggested = _suggested_action(emotion, incident)
+        suggested = _suggested_action(emotion, incident, stage, context)
         if greeting_or_meta and not incident:
             suggested = "Ask any cyber safety or digital protection question."
 
-        quick_actions = _quick_actions(payload.message, emotion, incident)
-
-        # For conversational queries without an incident, offer exploration navigation
-        if greeting_or_meta and not incident:
-            quick_actions = [
-                {"type": "navigate", "target": "scanner", "label": "Scan a Link"},
-                {"type": "navigate", "target": "deepfake", "label": "Deepfake Detector"},
-                {"type": "navigate", "target": "spam", "label": "Email Breach Check"},
-            ]
-        else:
-            # Add tool quick-action buttons only when strongly contextual and not already covered
-            existing_targets = {a.get("target") for a in quick_actions}
-            if context["mentions_deepfake"] and "deepfake" not in existing_targets:
-                quick_actions.append({"type": "navigate", "target": "deepfake", "label": "Open Deepfake Detector"})
-            if context["mentions_url"] and "scanner" not in existing_targets and not incident:
-                quick_actions.append({"type": "navigate", "target": "scanner", "label": "Scan Suspicious Link"})
-            if context["mentions_email"] and "spam" not in existing_targets and incident and incident.get("type") == "account_hack":
-                quick_actions.append({"type": "navigate", "target": "spam", "label": "Check Email Breaches"})
-            if context["mentions_app"] and "app" not in existing_targets and not incident:
-                quick_actions.append({"type": "navigate", "target": "app", "label": "Verify App"})
-
-        quick_actions = quick_actions[:4]
+        recommended_actions = _quick_actions(
+            payload.message,
+            emotion,
+            incident,
+            assessment=assessment,
+            language=target_lang,
+            candidate_actions=model_candidate_actions,
+        )
 
         total_ms = int((time.monotonic() - t_start) * 1000)
-        logger.info("[CHAT] Done: total_ms=%d emotion=%s incident=%s emergency=%s fallback=%s",
-                    total_ms, emotion, incident["type"] if incident else "none", is_emergency, fallback_type)
+        logger.info(
+            "[CHAT] Done: total_ms=%d emotion=%s stage=%s incident=%s emergency=%s fallback=%s",
+            total_ms,
+            emotion,
+            stage,
+            incident["type"] if incident else "none",
+            is_emergency,
+            fallback_type,
+        )
 
-        summary_en = "Follow safe steps and avoid making decisions in panic." if incident else "Ask any cyber safety or digital protection question."
-        summary_hi = "सुरक्षित कदम अपनाएँ और घबराहट में कोई निर्णय न लें।" if incident else "साइबर सुरक्षा से जुड़ा कोई भी प्रश्न पूछें।"
+        if stage in (STAGE_CONFIRMED_INCIDENT, STAGE_COMPROMISE):
+            summary_en = "Follow urgent containment steps and preserve all evidence."
+            summary_hi = "तत्काल सुरक्षा कदम अपनाएँ और सभी सबूत सुरक्षित रखें।"
+        elif stage == STAGE_POTENTIAL_EXPOSURE:
+            summary_en = "Verify recent activity calmly and inspect suspicious items before acting."
+            summary_hi = "शांत रहकर हालिया गतिविधि जाँचें और आगे बढ़ने से पहले संदिग्ध चीज़ की जाँच करें।"
+        else:
+            summary_en = "Ask any cyber safety or verification question."
+            summary_hi = "साइबर सुरक्षा या जाँच से जुड़ा कोई भी प्रश्न पूछें।"
 
         return ChatResponse(
             response=response_text,
@@ -993,7 +1123,9 @@ def chat_with_cybersaathi(payload: ChatRequest):
             suggestedAction=suggested,
             englishSummary=summary_en,
             hindiSummary=summary_hi,
-            quickActions=quick_actions,
+            quickActions=recommended_actions,
+            recommendedActions=recommended_actions,
+            incidentStage=stage,
             incidentType=incident["type"] if incident else None,
             urgencyLevel=incident["urgency"] if incident else None,
             isEmergency=is_emergency,
@@ -1011,6 +1143,7 @@ def chat_with_cybersaathi(payload: ChatRequest):
             has_active_incident=False,
             is_greeting_or_meta=_is_greeting_or_meta(payload.message),
             user_message=payload.message,
+            incident_stage=STAGE_UNCLEAR,
         )
         return ChatResponse(
             response=fallback_text,
@@ -1019,6 +1152,8 @@ def chat_with_cybersaathi(payload: ChatRequest):
             englishSummary="Temporary issue. Please retry.",
             hindiSummary="अस्थायी समस्या। कृपया पुनः प्रयास करें।",
             quickActions=[],
+            recommendedActions=[],
+            incidentStage=STAGE_UNCLEAR,
             isEmergency=False,
             fallbackType=err_kind.value,
         )

@@ -14,6 +14,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useLang } from '../context/LanguageContext';
 import { chatWithSaathi } from '../api';
+import { normalizeChatActions } from '../lib/veyronFeatures';
 import { useSpeechEngine } from './useSpeechEngine';
 import {
   ChatHeader,
@@ -22,7 +23,6 @@ import {
   EmergencyBanner,
   ChatInput,
   ErrorDisplay,
-  FloatingButton,
   type Message,
 } from './CyberSaathiUI';
 
@@ -108,7 +108,7 @@ export default function CyberSaathi({
   // ── Refs ──
   const bottomRef = useRef<HTMLDivElement>(null);
   const loadingRef = useRef(false);
-  const lastSentRef = useRef(''); // duplicate-send prevention
+  const lastSent = useRef({ text: '', time: 0 });
 
   useEffect(() => {
     loadingRef.current = loading;
@@ -138,24 +138,25 @@ export default function CyberSaathi({
     setSelectedLanguage(lang === 'en' ? 'English' : 'हिंदी');
   }, [lang]);
 
-  // ── Auto-open ──
+  // ── Auto-open & emergency mode sync ──
   useEffect(() => {
     setOpen(autoOpen);
   }, [autoOpen]);
+
+  useEffect(() => {
+    if (initialMode === 'emergency') {
+      setDynamicEmergency(true);
+    }
+  }, [initialMode]);
 
   // ── Auto-scroll (smooth, debounced) ──
   useEffect(() => {
     requestAnimationFrame(() => {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     });
-  }, [messages, loading]);
+  }, [messages, loading, open]);
 
   // ── Open/close handlers ──
-  const openChat = useCallback(() => {
-    setOpen(true);
-    onOpenChange?.(true);
-  }, [onOpenChange]);
-
   const closeChat = useCallback(() => {
     setOpen(false);
     onOpenChange?.(false);
@@ -164,8 +165,12 @@ export default function CyberSaathi({
   }, [onOpenChange, speech]);
 
   useEffect(() => {
-    onOpenChange?.(open);
-  }, [open, onOpenChange]);
+    if (!open) return;
+    const priorFocus = document.activeElement;
+    return () => {
+      if (priorFocus instanceof HTMLElement) priorFocus.focus({ preventScroll: true });
+    };
+  }, [open]);
 
   // ── Message send (with timeout, offline check, duplicate prevention) ──
 
@@ -173,10 +178,6 @@ export default function CyberSaathi({
     async (textToSend: string) => {
       const trimmed = textToSend.trim();
       if (!trimmed || loadingRef.current) return;
-
-      // Duplicate-send prevention (same message within rapid succession)
-      if (trimmed === lastSentRef.current) return;
-      lastSentRef.current = trimmed;
 
       // Offline check
       if (!navigator.onLine) {
@@ -186,6 +187,10 @@ export default function CyberSaathi({
         ));
         return;
       }
+
+      const time = Date.now();
+      if (lastSent.current.text === trimmed && time - lastSent.current.time < 1000) return;
+      lastSent.current = { text: trimmed, time };
 
       // Stop listening if still active
       if (speech.isListening) {
@@ -226,10 +231,12 @@ export default function CyberSaathi({
             ? 'I apologize — something went wrong. Please try again.'
             : 'क्षमा करें — कुछ गड़बड़ हो गई। कृपया दोबारा प्रयास करें।');
 
-        // Update emergency mode from API response
-        if (data.isEmergency) {
-          setDynamicEmergency(true);
+        // Update emergency state dynamically from backend assessment (preserve initial emergency mode if opened in emergency)
+        if (typeof data.isEmergency === 'boolean') {
+          setDynamicEmergency(initialMode === 'emergency' ? true : data.isEmergency);
         }
+
+        const validatedActions = normalizeChatActions(data, lang);
 
         setMessages((prev) => [
           ...prev,
@@ -237,7 +244,8 @@ export default function CyberSaathi({
             role: 'assistant',
             content: aiResponse,
             timestamp: new Date(),
-            quickActions: Array.isArray(data.quickActions) ? data.quickActions : [],
+            quickActions: validatedActions,
+            incidentStage: data.incidentStage,
           },
         ]);
 
@@ -252,7 +260,7 @@ export default function CyberSaathi({
                 'CyberSaathi is temporarily unavailable. Please try again shortly.',
                 'CyberSaathi अस्थायी रूप से अनुपलब्ध है। कृपया कुछ देर बाद पुनः प्रयास करें।'
               );
-            
+
         setMessages((prev) => [
           ...prev,
           {
@@ -261,16 +269,14 @@ export default function CyberSaathi({
             timestamp: new Date(),
           },
         ]);
-        
+
         setError('');
       } finally {
         setLoading(false);
         loadingRef.current = false;
-        // Reset duplicate guard after a short cooldown
-        setTimeout(() => { lastSentRef.current = ''; }, 1000);
       }
     },
-    [selectedLanguage, t, speech, messages]
+    [selectedLanguage, lang, initialMode, t, speech, messages]
   );
 
   // ── Manual send (from input or Enter key) ──
@@ -299,7 +305,7 @@ export default function CyberSaathi({
         }
         return prev;
       });
-      lastSentRef.current = ''; // Allow re-send
+      lastSent.current = { text: '', time: 0 };
       sendMessageWithText(lastUserMsg.content);
     }
   }, [messages, sendMessageWithText]);
@@ -316,29 +322,24 @@ export default function CyberSaathi({
 
   // ── Combined error ──
   const displayError = isOffline
-    ? t('You are offline. Messages will send when reconnected.', 'आप ऑफ़लाइन हैं।')
+    ? t('You are offline. Reconnect and try again.', 'आप ऑफ़लाइन हैं। कनेक्ट होने के बाद फिर कोशिश करें।')
     : error || speech.voiceError;
 
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
     <>
-      {/* Floating Action Button */}
-      {!open && (
-        <FloatingButton
-          isEmergency={initialMode === 'emergency'}
-          onClick={openChat}
-        />
-      )}
-
       {/* Chat Window */}
       <AnimatePresence>
         {open && (
           <motion.div
-            initial={{ opacity: 0, y: 24, scale: 0.96 }}
+            role="dialog"
+            aria-label="CyberSaathi"
+            onKeyDown={(event: React.KeyboardEvent) => { if (event.key === 'Escape') closeChat(); }}
+            initial={{ opacity: 0, y: 16, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 16, scale: 0.96 }}
-            transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+            exit={{ opacity: 0, y: 10, scale: 0.97 }}
+            transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
             className="cs-window"
           >
             {/* Header */}
@@ -355,7 +356,7 @@ export default function CyberSaathi({
             />
 
             {/* Messages */}
-            <div className="cs-messages">
+            <div className="cs-messages" role="log" aria-live="polite">
               {messages.map((msg, i) => (
                 <MessageBubble
                   key={i}
@@ -371,8 +372,8 @@ export default function CyberSaathi({
             {/* Error display */}
             {displayError && <ErrorDisplay error={displayError} onRetry={handleRetry} />}
 
-            {/* Emergency banner */}
-            <EmergencyBanner t={t} />
+            {/* Emergency banner — shown only when active crisis / compromise / emergency mode applies */}
+            {dynamicEmergency && <EmergencyBanner t={t} />}
 
             {/* Input area */}
             <ChatInput

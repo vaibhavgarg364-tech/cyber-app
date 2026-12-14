@@ -5,6 +5,7 @@ import {
   checkApp,
   detectDeepfake,
   getHelplines,
+  getCandidateUrls,
 } from '../api';
 
 describe('API client', () => {
@@ -65,5 +66,11 @@ describe('API client', () => {
     fetch.mockResolvedValue({ ok: true, json: async () => ({ primaryAction: { number: '1930' } }) });
     const res = await getHelplines('upi_fraud', 'Maharashtra');
     expect(res.primaryAction.number).toBe('1930');
+  });
+
+  it('uses same-origin /api proxy exclusively on remote forwarded hostnames', () => {
+    expect(getCandidateUrls('demo-5173.inc1.devtunnels.ms')).toEqual(['/api']);
+    expect(getCandidateUrls('127.0.0.1')[0]).toBe('http://127.0.0.1:8000/api');
+    expect(getCandidateUrls('localhost')[0]).toBe('http://127.0.0.1:8000/api');
   });
 });

@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { TrendingUp, Loader2, Brain, Heart, Shield, ChevronRight, Info } from 'lucide-react';
+import { TrendingUp, Brain, Heart, Shield, ChevronRight, Info } from 'lucide-react';
 import { useLang } from '../context/LanguageContext';
+import { ActionButton, NoticeBanner, PageHeader, PageShell, Surface } from '../components/ui/DesignSystem';
 
 interface Analysis {
   entryPoint: string;
@@ -85,7 +86,7 @@ const scamPatterns: { keywords: string[]; result: Analysis }[] = [
       validation: 'Legitimate customer care never asks you to install apps or share screens. This was a sophisticated impersonation attack. The fraudster likely had your number from a data breach.',
       prevention: [
         'Real customer care never asks to install any app',
-        'Find official helpline numbers only from bank\'s official website',
+        "Find official helpline numbers only from bank's official website",
         'Never share your screen with anyone for financial support',
         'Uninstall any screen-sharing apps immediately',
         'After such incident, factory reset your device',
@@ -126,145 +127,143 @@ export default function RootCause() {
     if (!description.trim()) return;
     setLoading(true);
     setAnalysis(null);
-    await new Promise((r) => setTimeout(r, 2000));
+    await new Promise((r) => setTimeout(r, 350));
     setAnalysis(analyzeScam(description));
     setLoading(false);
   }
 
   return (
-    <div className="min-h-screen bg-[#060d1f] pt-16">
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12">
-        {/* Header */}
-        <div className="flex items-center gap-4 mb-8">
-          <div className="w-12 h-12 rounded-2xl bg-orange-500/10 border border-orange-500/20 flex items-center justify-center">
-            <TrendingUp className="w-6 h-6 text-orange-400" />
-          </div>
-          <div>
-            <h1 className="font-['Space_Grotesk'] text-3xl font-bold text-white">{t('Root Cause Explainer', 'कारण विश्लेषण')}</h1>
-            <p className="text-slate-500">{t('Understand exactly what happened and how', 'समझें क्या हुआ और कैसे')}</p>
-          </div>
-        </div>
+    <PageShell maxWidth="3xl">
+      <PageHeader
+        icon={TrendingUp}
+        title={t('Root Cause Explainer', 'कारण विश्लेषण')}
+        subtitle={t(
+          'Understand the entry point, social engineering tactic, and concrete prevention steps.',
+          'हमले का तरीका, मनोवैज्ञानिक चाल और बचाव के सटीक कदम समझें।'
+        )}
+        accent="amber"
+      />
 
-        {/* Info */}
-        <div className="bg-orange-500/10 border border-orange-500/20 rounded-xl p-4 mb-8 flex gap-3">
-          <Info className="w-5 h-5 text-orange-400 flex-shrink-0 mt-0.5" />
-          <p className="text-slate-400 text-sm">
-            {t(
-              'Describe what happened in your own words — Hindi, English, or Hinglish. We\'ll explain the mechanism, the psychological trick used, and how to prevent it next time.',
-              'जो हुआ वो अपने शब्दों में बताएं — हिंदी, अंग्रेजी, या हिंगलिश में। हम तंत्र, मनोवैज्ञानिक चाल और बचाव बताएंगे।'
-            )}
-          </p>
-        </div>
-
-        {/* Input */}
-        <div className="bg-[#0a1628] border border-slate-700/50 rounded-2xl p-6 mb-6">
-          <label className="text-slate-400 text-sm font-medium block mb-2">
-            {t('Describe what happened', 'क्या हुआ बताएं')}
-          </label>
-          <textarea
-            value={description}
-            onChange={(e) => { setDescription(e.target.value); setAnalysis(null); }}
-            placeholder={t('e.g., Mujhe ek call aaya jo kehta tha main HDFC bank se hoon aur mera KYC update karna hai, unhone OTP manga...', 'जैसे: मुझे एक कॉल आया जो कह रहा था मैं HDFC बैंक से हूं...')}
-            rows={5}
-            className="w-full bg-[#060d1f] border border-slate-700 rounded-xl px-4 py-3 text-white text-sm placeholder-slate-600 focus:outline-none focus:border-orange-500/50 transition-colors resize-none"
-          />
-          <p className="text-slate-600 text-xs mt-2">
-            {t('Mention: type of contact, what they asked, what you did, how much was lost', 'बताएं: संपर्क का प्रकार, उन्होंने क्या मांगा, आपने क्या किया')}
-          </p>
-        </div>
-
-        <button
-          onClick={analyze}
-          disabled={loading || !description.trim()}
-          className="w-full flex items-center justify-center gap-3 py-4 bg-orange-500 hover:bg-orange-400 disabled:bg-slate-700 disabled:cursor-not-allowed text-white font-bold text-base rounded-xl transition-all"
-        >
-          {loading ? (
-            <><Loader2 className="w-5 h-5 animate-spin" />{t('Analyzing...', 'विश्लेषण हो रहा है...')}</>
-          ) : (
-            <><Brain className="w-5 h-5" />{t('Analyze Root Cause', 'कारण विश्लेषण करें')}</>
+      <NoticeBanner icon={Info} tone="info" className="mb-6">
+        <p className="text-sm">
+          {t(
+            'Describe what happened in English, Hindi, or Hinglish. We break down the mechanism and how to guard against repeat attempts.',
+            'जो हुआ वो हिंदी, अंग्रेजी या हिंगलिश में बताएं। हम तंत्र, मनोवैज्ञानिक चाल और बचाव बताएंगे।'
           )}
-        </button>
+        </p>
+      </NoticeBanner>
 
-        {/* Quick examples */}
-        {!analysis && (
-          <div className="mt-8">
-            <p className="text-slate-500 text-sm mb-3">{t('Quick examples:', 'त्वरित उदाहरण:')}</p>
-            <div className="flex flex-wrap gap-2">
-              {[
-                'I scanned a QR code to receive money',
-                'Someone called from bank asking for OTP',
-                'Got a job offer with daily task commission',
-                'Video call blackmail on WhatsApp',
-              ].map((ex, i) => (
-                <button
-                  key={i}
-                  onClick={() => setDescription(ex)}
-                  className="px-3 py-1.5 bg-[#0a1628] border border-slate-700/50 hover:border-orange-500/30 text-slate-400 hover:text-white text-xs rounded-lg transition-all"
-                >
-                  {ex}
-                </button>
+      <Surface className="p-5 sm:p-6 mb-4">
+        <label htmlFor="rootcause-input" className="text-veyron-secondary text-sm font-medium block mb-2">
+          {t('Describe what happened', 'क्या हुआ बताएं')}
+        </label>
+        <textarea
+          id="rootcause-input"
+          value={description}
+          onChange={(e) => {
+            setDescription(e.target.value);
+            setAnalysis(null);
+          }}
+          placeholder={t(
+            'e.g., Mujhe ek call aaya jo kehta tha main HDFC bank se hoon aur mera KYC update karna hai, unhone OTP manga...',
+            'जैसे: मुझे एक कॉल आया जो कह रहा था मैं HDFC बैंक से हूं...'
+          )}
+          rows={4}
+          className="w-full v-input px-3.5 py-3 text-sm resize-none"
+        />
+        <p className="text-veyron-muted text-xs mt-2">
+          {t('Include: how they contacted you, what they asked for, and what action occurred.', 'बताएं: संपर्क का प्रकार, उन्होंने क्या मांगा, आपने क्या किया।')}
+        </p>
+
+        <div className="mt-4">
+          <ActionButton
+            variant="primary"
+            size="md"
+            onClick={analyze}
+            busyLabel={loading && t('Analyzing', 'विश्लेषण जारी')}
+            disabled={!description.trim()}
+          >
+            <Brain className="w-4 h-4" strokeWidth={1.75} />
+            <span>{t('Analyze Root Cause', 'कारण विश्लेषण करें')}</span>
+          </ActionButton>
+        </div>
+      </Surface>
+
+      {!analysis && (
+        <div className="mt-6">
+          <p className="text-veyron-muted text-xs mb-2.5">{t('Quick examples', 'त्वरित उदाहरण')}</p>
+          <div className="flex flex-wrap gap-2">
+            {[
+              'I scanned a QR code to receive money',
+              'Someone called from bank asking for OTP',
+              'Got a job offer with daily task commission',
+              'Video call blackmail on WhatsApp',
+            ].map((ex, i) => (
+              <button
+                key={i}
+                type="button"
+                onClick={() => setDescription(ex)}
+                className="px-3 py-1.5 bg-veyron-surface hover:bg-veyron-raised border border-veyron-line text-veyron-secondary hover:text-veyron-ink text-xs rounded-[7px] transition-colors"
+              >
+                {ex}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {analysis && (
+        <div className="mt-8 space-y-3.5">
+          <Surface className="p-5">
+            <div className="flex items-center gap-2 mb-2">
+              <ChevronRight className="w-4 h-4 text-amber-800" />
+              <p className="text-amber-800 font-medium text-sm">{t('Entry Point Exploited', 'कौन सा रास्ता इस्तेमाल हुआ')}</p>
+            </div>
+            <p className="text-veyron-ink font-medium">{analysis.entryPoint}</p>
+          </Surface>
+
+          <Surface className="p-5">
+            <div className="flex items-center gap-2 mb-2">
+              <Brain className="w-4 h-4 text-veyron-brand" />
+              <p className="text-veyron-brand font-medium text-sm">{t('How the Scam Worked', 'स्कैम कैसे काम किया')}</p>
+            </div>
+            <p className="text-veyron-secondary text-sm leading-relaxed">{analysis.mechanism}</p>
+          </Surface>
+
+          <Surface className="p-5">
+            <div className="flex items-center gap-2 mb-2">
+              <TrendingUp className="w-4 h-4 text-amber-800" />
+              <p className="text-amber-800 font-medium text-sm">{t('Psychological Trick Used', 'मनोवैज्ञानिक चाल जो इस्तेमाल हुई')}</p>
+            </div>
+            <p className="text-veyron-secondary text-sm leading-relaxed">{analysis.psychTrick}</p>
+          </Surface>
+
+          <div className="bg-blue-50 border border-blue-200 rounded-card p-5">
+            <div className="flex items-center gap-2 mb-2">
+              <Heart className="w-4 h-4 text-veyron-brand" />
+              <p className="text-veyron-deep font-medium text-sm">{t('This Was Not Your Fault', 'यह आपकी गलती नहीं थी')}</p>
+            </div>
+            <p className="text-veyron-ink text-sm leading-relaxed">{analysis.validation}</p>
+          </div>
+
+          <Surface className="p-5">
+            <div className="flex items-center gap-2 mb-3">
+              <Shield className="w-4 h-4 text-emerald-700" />
+              <p className="text-emerald-700 font-medium text-sm">{t('Prevention Steps', 'बचाव के कदम')}</p>
+            </div>
+            <ul className="space-y-2">
+              {analysis.prevention.map((tip, i) => (
+                <li key={i} className="flex items-start gap-2.5 text-sm text-veyron-secondary">
+                  <span className="w-5 h-5 rounded-[6px] bg-emerald-50 text-emerald-700 text-xs font-mono flex items-center justify-center flex-shrink-0 mt-0.5">
+                    {i + 1}
+                  </span>
+                  <span>{tip}</span>
+                </li>
               ))}
-            </div>
-          </div>
-        )}
-
-        {/* Analysis Results */}
-        {analysis && (
-          <div className="mt-8 space-y-4">
-            {/* Entry Point */}
-            <div className="bg-[#0a1628] border border-orange-500/20 rounded-2xl p-5">
-              <div className="flex items-center gap-2 mb-3">
-                <ChevronRight className="w-5 h-5 text-orange-400" />
-                <p className="text-orange-400 font-semibold text-sm">{t('Entry Point Exploited', 'कौन सा रास्ता इस्तेमाल हुआ')}</p>
-              </div>
-              <p className="text-white font-medium">{analysis.entryPoint}</p>
-            </div>
-
-            {/* Mechanism */}
-            <div className="bg-[#0a1628] border border-blue-500/20 rounded-2xl p-5">
-              <div className="flex items-center gap-2 mb-3">
-                <Brain className="w-5 h-5 text-blue-400" />
-                <p className="text-blue-400 font-semibold text-sm">{t('How the Scam Worked', 'स्कैम कैसे काम किया')}</p>
-              </div>
-              <p className="text-slate-300 text-sm leading-relaxed">{analysis.mechanism}</p>
-            </div>
-
-            {/* Psych Trick */}
-            <div className="bg-[#0a1628] border border-yellow-500/20 rounded-2xl p-5">
-              <div className="flex items-center gap-2 mb-3">
-                <TrendingUp className="w-5 h-5 text-yellow-400" />
-                <p className="text-yellow-400 font-semibold text-sm">{t('Psychological Trick Used', 'मनोवैज्ञानिक चाल जो इस्तेमाल हुई')}</p>
-              </div>
-              <p className="text-slate-300 text-sm leading-relaxed">{analysis.psychTrick}</p>
-            </div>
-
-            {/* Validation */}
-            <div className="bg-cyan-500/10 border border-cyan-500/30 rounded-2xl p-5">
-              <div className="flex items-center gap-2 mb-3">
-                <Heart className="w-5 h-5 text-cyan-400" />
-                <p className="text-cyan-400 font-semibold text-sm">{t('This Was NOT Your Fault', 'यह आपकी गलती नहीं थी')}</p>
-              </div>
-              <p className="text-slate-300 text-sm leading-relaxed italic">{analysis.validation}</p>
-            </div>
-
-            {/* Prevention */}
-            <div className="bg-[#0a1628] border border-green-500/20 rounded-2xl p-5">
-              <div className="flex items-center gap-2 mb-3">
-                <Shield className="w-5 h-5 text-green-400" />
-                <p className="text-green-400 font-semibold text-sm">{t('Prevention: Protect Yourself Next Time', 'बचाव: अगली बार खुद को बचाएं')}</p>
-              </div>
-              <ul className="space-y-2">
-                {analysis.prevention.map((tip, i) => (
-                  <li key={i} className="flex items-start gap-2 text-sm text-slate-300">
-                    <span className="w-5 h-5 rounded-full bg-green-500/20 text-green-400 text-xs flex items-center justify-center flex-shrink-0 mt-0.5 font-bold">{i + 1}</span>
-                    {tip}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+            </ul>
+          </Surface>
+        </div>
+      )}
+    </PageShell>
   );
 }

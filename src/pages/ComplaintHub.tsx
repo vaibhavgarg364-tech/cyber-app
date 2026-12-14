@@ -1,19 +1,49 @@
+import CopyButton from '../components/ui/CopyButton';
 import { useEffect, useState, useRef } from 'react';
-import { motion } from 'framer-motion';
-import { FileText, MapPin, Clock, ExternalLink, Copy, CheckCircle, Loader2, Phone, ChevronDown, ChevronUp, Mail, Navigation } from 'lucide-react';
+import {
+  FileText,
+  MapPin,
+  Clock,
+  ExternalLink,
+  Phone,
+  ChevronDown,
+  ChevronUp,
+  Mail,
+  Navigation,
+  Shield,
+  Landmark,
+  Smartphone,
+  Lock,
+  Radio,
+  ShoppingBag,
+  Banknote,
+  HeartHandshake,
+  LucideIcon,
+} from 'lucide-react';
 import { useLang } from '../context/LanguageContext';
 import { getCyberCell, getHelplines, generateComplaintDraft } from '../api';
+import { ActionButton, NoticeBanner, PageHeader, PageShell, Surface } from '../components/ui/DesignSystem';
 
-const portals = [
+const portals: Array<{
+  id: string;
+  name: string;
+  shortName: string;
+  url: string;
+  icon: LucideIcon;
+  badge: string;
+  badgeColor: string;
+  useCase: string;
+  steps: string[];
+  phone: string | null;
+}> = [
   {
     id: 'cybercrime',
     name: 'National Cyber Crime Reporting Portal',
     shortName: 'cybercrime.gov.in',
     url: 'https://cybercrime.gov.in',
-    icon: '🚔',
-    color: 'border-red-500/30',
+    icon: Shield,
     badge: 'PRIMARY',
-    badgeColor: 'bg-red-500/20 text-red-400',
+    badgeColor: 'bg-red-50 text-red-700 border-red-200',
     useCase: 'All cyber crimes — FIR, online fraud, sextortion, fake apps, data theft',
     steps: ['Visit cybercrime.gov.in', 'Click "Report Cyber Crime"', 'Select complaint type', 'Fill in details and upload evidence', 'Note your complaint number (SIR No.)'],
     phone: null,
@@ -23,12 +53,11 @@ const portals = [
     name: 'National Cyber Crime Helpline',
     shortName: '1930',
     url: 'tel:1930',
-    icon: '📞',
-    color: 'border-orange-500/30',
+    icon: Phone,
     badge: 'CALL NOW',
-    badgeColor: 'bg-orange-500/20 text-orange-400',
+    badgeColor: 'bg-orange-50 text-orange-700 border-orange-200',
     useCase: 'Financial fraud only — call within 60 minutes for highest recovery chance',
-    steps: ['Call 1930 immediately', 'Have your transaction ID and bank account ready', 'Request freezing of fraudster\'s account', 'Get your reference number', 'Follow up with cybercrime.gov.in complaint'],
+    steps: ['Call 1930 immediately', 'Have your transaction ID and bank account ready', "Request freezing of fraudster's account", 'Get your reference number', 'Follow up with cybercrime.gov.in complaint'],
     phone: '1930',
   },
   {
@@ -36,10 +65,9 @@ const portals = [
     name: 'NPCI UPI Dispute Redressal',
     shortName: 'npci.org.in',
     url: 'https://www.npci.org.in/what-we-do/upi/dispute-redressal-mechanism',
-    icon: '💠',
-    color: 'border-indigo-500/30',
+    icon: Landmark,
     badge: 'UPI',
-    badgeColor: 'bg-indigo-500/20 text-indigo-300',
+    badgeColor: 'bg-blue-50 text-veyron-deep border-blue-200',
     useCase: 'UPI fraud transaction disputes and escalation support',
     steps: ['Visit NPCI UPI dispute page', 'Use your bank/PSP complaint reference', 'Submit UPI transaction details', 'Track complaint through PSP/bank and NPCI route'],
     phone: null,
@@ -49,10 +77,9 @@ const portals = [
     name: 'RBI Complaint Management System',
     shortName: 'cms.rbi.org.in',
     url: 'https://cms.rbi.org.in',
-    icon: '🏦',
-    color: 'border-blue-500/30',
+    icon: Landmark,
     badge: 'BANKING',
-    badgeColor: 'bg-blue-500/20 text-blue-400',
+    badgeColor: 'bg-blue-50 text-veyron-deep border-blue-200',
     useCase: 'UPI fraud, unauthorized bank transactions, banker misconduct',
     steps: ['Visit cms.rbi.org.in', 'Select "Lodge a Complaint"', 'Choose complaint category: "Digital Transactions"', 'Fill bank details and fraud amount', 'Attach screenshots and transaction proof'],
     phone: null,
@@ -62,10 +89,9 @@ const portals = [
     name: 'Google Play — Report Harmful App',
     shortName: 'play.google.com',
     url: 'https://support.google.com/googleplay/android-developer/contact/policy_violation_report',
-    icon: '📲',
-    color: 'border-emerald-500/30',
+    icon: Smartphone,
     badge: 'APP REPORT',
-    badgeColor: 'bg-emerald-500/20 text-emerald-300',
+    badgeColor: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     useCase: 'Report fake/malicious Android apps and impersonation apps',
     steps: ['Open Google Play policy violation report form', 'Share app link/package and evidence', 'Describe fraud behavior', 'Submit and keep report reference'],
     phone: null,
@@ -75,12 +101,11 @@ const portals = [
     name: 'CERT-In',
     shortName: 'cert-in.org.in',
     url: 'https://www.cert-in.org.in',
-    icon: '🔐',
-    color: 'border-cyan-500/30',
+    icon: Lock,
     badge: 'TECHNICAL',
-    badgeColor: 'bg-cyan-500/20 text-cyan-400',
+    badgeColor: 'bg-veyron-raised text-veyron-secondary border-veyron-edge',
     useCase: 'Malware, phishing websites, data breaches, ransomware, hacking',
-    steps: ['Visit cert-in.org.in', 'Click "Report Incident"', 'Fill incident report form', 'Upload technical evidence', 'CERT-In investigates and takedowns phishing sites'],
+    steps: ['Visit cert-in.org.in', 'Click "Report Incident"', 'Fill incident report form', 'Upload technical evidence', 'CERT-In investigates and coordinates takedowns'],
     phone: null,
   },
   {
@@ -88,10 +113,9 @@ const portals = [
     name: 'National Commission for Women',
     shortName: 'ncw.nic.in',
     url: 'https://ncw.nic.in',
-    icon: '🆘',
-    color: 'border-rose-500/30',
+    icon: HeartHandshake,
     badge: 'WOMEN SUPPORT',
-    badgeColor: 'bg-rose-500/20 text-rose-300',
+    badgeColor: 'bg-rose-50 text-rose-700 border-rose-200',
     useCase: 'Women-focused abuse, harassment, blackmail and online exploitation support',
     steps: ['Visit ncw.nic.in', 'Open complaint registration section', 'Submit abuse/harassment details', 'Attach screenshots and evidence'],
     phone: null,
@@ -101,10 +125,9 @@ const portals = [
     name: 'TRAI DND / Telecom Complaints',
     shortName: 'trai.gov.in',
     url: 'https://www.trai.gov.in',
-    icon: '📡',
-    color: 'border-teal-500/30',
+    icon: Radio,
     badge: 'TELECOM',
-    badgeColor: 'bg-teal-500/20 text-teal-400',
+    badgeColor: 'bg-veyron-raised text-veyron-secondary border-veyron-edge',
     useCase: 'SIM swap fraud, spam calls, unwanted commercial SMS',
     steps: ['Call 1909 or SMS "START DND" to 1909', 'For SIM swap fraud — file at cybercrime.gov.in AND visit your telecom store', 'Report spam calls via TRAI DND app', 'File formal complaint on trai.gov.in'],
     phone: '1909',
@@ -114,10 +137,9 @@ const portals = [
     name: 'National Consumer Helpline',
     shortName: 'consumerhelpline.gov.in',
     url: 'https://consumerhelpline.gov.in',
-    icon: '🛒',
-    color: 'border-yellow-500/30',
+    icon: ShoppingBag,
     badge: 'CONSUMER',
-    badgeColor: 'bg-yellow-500/20 text-yellow-400',
+    badgeColor: 'bg-amber-50 text-amber-800 border-amber-200',
     useCase: 'Fake e-commerce, online shopping fraud, fake delivery, app overcharging',
     steps: ['Call 1800-11-4000 (toll free)', 'Or visit consumerhelpline.gov.in', 'Select "E-Commerce" category', 'Fill details with screenshots', 'Track status online'],
     phone: '1800-11-4000',
@@ -127,10 +149,9 @@ const portals = [
     name: 'SACHET Portal — RBI',
     shortName: 'sachet.rbi.org.in',
     url: 'https://sachet.rbi.org.in',
-    icon: '💰',
-    color: 'border-green-500/30',
+    icon: Banknote,
     badge: 'LOAN FRAUD',
-    badgeColor: 'bg-green-500/20 text-green-400',
+    badgeColor: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     useCase: 'Unauthorized loan apps, illegal money lending, predatory interest, loan harassment',
     steps: ['Visit sachet.rbi.org.in', 'Click "Complaint against unauthorized entity"', 'Enter loan app name or company', 'Describe harassment or fraud', 'RBI takes action against illegal lenders'],
     phone: null,
@@ -140,10 +161,9 @@ const portals = [
     name: 'NCPCR — Child Safety',
     shortName: 'ncpcr.gov.in',
     url: 'https://ncpcr.gov.in',
-    icon: '👶',
-    color: 'border-pink-500/30',
+    icon: Shield,
     badge: 'CHILD',
-    badgeColor: 'bg-pink-500/20 text-pink-400',
+    badgeColor: 'bg-rose-50 text-rose-700 border-rose-200',
     useCase: 'Online child abuse, CSAM, child trafficking online, cyber bullying of minors',
     steps: ['Visit ncpcr.gov.in', 'Use e-Baal Nidan portal for online complaints', 'Attach evidence carefully', 'NCPCR coordinates with cyber police'],
     phone: '1098',
@@ -238,7 +258,6 @@ export default function ComplaintHub() {
   const [incidentType, setIncidentType] = useState('upi_fraud');
   const [incidentDesc, setIncidentDesc] = useState('');
   const [draft, setDraft] = useState('');
-  const [copied, setCopied] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [helplineLoading, setHelplineLoading] = useState(false);
   const [helplineError, setHelplineError] = useState('');
@@ -392,27 +411,22 @@ export default function ComplaintHub() {
     }
   }
 
-  function copy() {
-    navigator.clipboard.writeText(draft);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  }
 
   const dynamicPortals = helplineData?.portals?.length
     ? helplineData.portals.map((p, idx) => ({
-      id: `api_${idx}`,
-      name: p.name,
-      shortName: p.name,
-      url: p.url,
-      icon: '🛡️',
-      color: 'border-cyan-500/30',
-      badge: 'LIVE',
-      badgeColor: 'bg-cyan-500/20 text-cyan-400',
-      useCase: p.purpose,
-      steps: p.stepByStep,
-      phone: p.url.startsWith('tel:') ? p.url.replace('tel:', '') : null,
-    }))
+        id: `api_${idx}`,
+        name: p.name,
+        shortName: p.name,
+        url: p.url,
+        icon: Shield,
+        badge: 'LIVE',
+        badgeColor: 'bg-blue-50 text-veyron-deep border-blue-200',
+        useCase: p.purpose,
+        steps: p.stepByStep,
+        phone: p.url.startsWith('tel:') ? p.url.replace('tel:', '') : null,
+      }))
     : portals;
+
   const filteredPortals = dynamicPortals.filter((portal) => {
     if (portal.id.startsWith('api_')) {
       const info = `${portal.name} ${portal.shortName} ${portal.useCase}`.toLowerCase();
@@ -445,6 +459,7 @@ export default function ComplaintHub() {
     if (FINANCIAL_INCIDENTS.has(incidentType) && portal.id === 'rbi') return true;
     return allowed.has(portal.id);
   });
+
   const stateCell = cyberCell?.nearestOffice || cyberCell?.hq;
   const mapQuery = stateCell?.address || (stateCell?.lat && stateCell?.lng ? `${stateCell.lat},${stateCell.lng}` : '');
   const mapSrc = mapQuery
@@ -452,243 +467,309 @@ export default function ComplaintHub() {
     : '';
 
   return (
-    <div className="min-h-screen bg-[#060d1f] pt-16">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-12">
-        {/* Header */}
-        <div className="flex items-center gap-4 mb-8">
-          <div className="w-12 h-12 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-center justify-center">
-            <FileText className="w-6 h-6 text-red-400" />
-          </div>
-          <div>
-            <h1 className="font-['Space_Grotesk'] text-3xl font-bold text-white">{t('Official Complaint & Legal Hub', 'आधिकारिक शिकायत केंद्र')}</h1>
-            <p className="text-slate-500">{t('Smart guided complaint center — not just links', 'स्मार्ट गाइडेड शिकायत केंद्र')}</p>
-          </div>
-        </div>
+    <PageShell maxWidth="4xl">
+      <PageHeader
+        icon={FileText}
+        title={t('Complaint hub', 'आधिकारिक शिकायत एवं कानूनी केंद्र')}
+        subtitle={t(
+          'Find a cyber cell, prepare a draft and choose where to report the incident.',
+          'आधिकारिक रिपोर्टिंग पोर्टल, निकटतम राज्य साइबर सेल और औपचारिक शिकायत ड्राफ्ट।'
+        )}
+        accent="danger"
+      />
 
-        {/* Time Alert */}
-        <div className="bg-white/5 backdrop-blur-xl border border-red-500/40 rounded-xl p-4 mb-8 flex items-center gap-3">
-          <Clock className="w-5 h-5 text-red-400 flex-shrink-0" />
-          <p className="text-red-300 text-sm font-medium">
-            {t(
-              'Financial fraud? Call 1930 within the first 60 minutes — highest recovery chance.',
-              'वित्तीय धोखाधड़ी? पहले 60 मिनट में 1930 पर कॉल करें — सबसे ज्यादा रिकवरी की संभावना।'
-            )}
-          </p>
-          <a href="tel:1930" className="ml-auto flex-shrink-0 px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white text-sm font-bold rounded-lg transition-all">
-            {t('Call 1930', '1930 कॉल करें')}
-          </a>
-        </div>
-
-        {/* Complaint Portals */}
-        <h2 className="font-['Space_Grotesk'] text-xl font-bold text-white mb-4">{t('Complaint Portals', 'शिकायत पोर्टल')}</h2>
-        <div className="flex flex-wrap gap-3 mb-4">
-          <select
-            value={incidentType}
-            onChange={(e) => setIncidentType(e.target.value)}
-            className="bg-[#060d1f] border border-slate-700 rounded-xl px-3 py-2 text-white text-sm focus:outline-none focus:border-cyan-500/50"
+      {/* Urgent 1930 Banner */}
+      <NoticeBanner
+        icon={Clock}
+        tone="danger"
+        className="mb-8"
+        action={
+          <a
+            href="tel:1930"
+            className="inline-flex items-center gap-2 h-9 px-3.5 bg-red-700 hover:bg-red-800 text-white text-sm font-semibold rounded-[8px] whitespace-nowrap transition-colors"
           >
-            <option value="upi_fraud">UPI Fraud</option>
-            <option value="fake_app">Fake App</option>
-            <option value="deepfake">Deepfake</option>
-            <option value="sextortion">Sextortion</option>
-            <option value="job_scam">Job Scam</option>
-            <option value="loan_fraud">Loan Fraud</option>
-          </select>
-          {helplineLoading && <span className="text-slate-400 text-sm">{t('Loading helplines...', 'हेल्पलाइन लोड हो रही हैं...')}</span>}
-          {helplineError && <span className="text-yellow-300 text-sm">{helplineError}</span>}
-        </div>
-        <div className="space-y-3 mb-12">
-          {filteredPortals.map((portal) => (
-            <motion.div
-              key={portal.id}
-              whileHover={{ rotateX: -2, rotateY: 2 }}
-              style={{ transformStyle: 'preserve-3d' }}
-              className={`bg-white/5 backdrop-blur-xl border ${portal.color} rounded-2xl overflow-hidden transition-all`}
-            >
-              <button
-                onClick={() => setExpandedPortal(expandedPortal === portal.id ? null : portal.id)}
-                className="w-full flex items-center gap-4 p-4 text-left"
-              >
-                <span className="text-2xl">{portal.icon}</span>
-                <div className="flex-1">
-                  <div className="flex items-center gap-2 mb-0.5">
-                    <span className="text-white font-semibold text-sm">{portal.shortName}</span>
-                    <span className={`px-2 py-0.5 text-xs font-bold rounded ${portal.badgeColor}`}>{portal.badge}</span>
-                  </div>
-                  <p className="text-slate-500 text-xs">{portal.useCase}</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  {portal.phone && (
-                    <a href={`tel:${portal.phone}`} onClick={(e) => e.stopPropagation()}
-                      className="p-1.5 text-cyan-400 hover:bg-cyan-500/10 rounded-lg transition-all">
-                      <Phone className="w-4 h-4" />
-                    </a>
-                  )}
-                  {expandedPortal === portal.id ? <ChevronUp className="w-4 h-4 text-slate-500" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
-                </div>
-              </button>
+            <Phone className="w-3.5 h-3.5" />
+            <span>{t('Call 1930', '1930 कॉल करें')}</span>
+          </a>
+        }
+      >
+        <p className="text-sm font-medium text-red-800">
+          {t(
+            'Lost money to online fraud? Call 1930 immediately to report it.',
+            'ऑनलाइन धोखाधड़ी में पैसे खोए हैं? रिपोर्ट करने के लिए तुरंत 1930 पर कॉल करें।'
+          )}
+        </p>
+      </NoticeBanner>
 
-              {expandedPortal === portal.id && (
-                <div className="px-4 pb-4 border-t border-white/5 pt-4">
-                  <p className="text-cyan-400 text-sm font-semibold mb-2">{t('How to file:', 'कैसे दर्ज करें:')}</p>
-                  <ol className="space-y-2 mb-4">
-                    {portal.steps.map((step, i) => (
-                      <li key={i} className="flex gap-2 text-sm text-slate-400">
-                        <span className="text-cyan-500 font-bold flex-shrink-0">{i + 1}.</span>
-                        {step}
-                      </li>
-                    ))}
-                  </ol>
-                  <a
-                    href={portal.url}
-                    target={portal.url.startsWith('http') ? '_blank' : undefined}
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 px-4 py-2 bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 text-sm font-medium rounded-xl hover:bg-cyan-500/20 transition-all"
-                  >
-                    {portal.url.startsWith('http') ? (
-                      <><ExternalLink className="w-4 h-4" /> {t('Open Portal', 'पोर्टल खोलें')}</>
-                    ) : (
-                      <><Phone className="w-4 h-4" /> {t('Call Now', 'अभी कॉल करें')}</>
-                    )}
-                  </a>
-                </div>
-              )}
-            </motion.div>
-          ))}
-        </div>
-
-        {/* State Cyber Cell Locator */}
-        <div className="mb-12">
-          <h2 className="font-['Space_Grotesk'] text-xl font-bold text-white mb-4 flex items-center gap-2">
-            <MapPin className="w-5 h-5 text-cyan-400" />
-            {t('Nearest State Cyber Cell', 'निकटतम राज्य साइबर सेल')}
+      {/* Complaint Portals */}
+      <section className="mb-12">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <h2 className="font-display text-xl font-semibold text-veyron-ink">
+            {t('Complaint Portals', 'शिकायत पोर्टल')}
           </h2>
-          <div className="bg-white/5 backdrop-blur-xl border border-slate-700/50 rounded-2xl p-5">
-            <div className="mb-4">
-              <label className="text-slate-400 text-sm font-medium block mb-2">{t('Select your state', 'अपना राज्य चुनें')}</label>
+
+          <div className="flex items-center gap-3">
+            <label htmlFor="incident-type-select" className="text-xs text-veyron-muted whitespace-nowrap">
+              {t('Incident type:', 'घटना प्रकार:')}
+            </label>
+            <select
+              id="incident-type-select"
+              value={incidentType}
+              onChange={(e) => setIncidentType(e.target.value)}
+              className="v-input px-3 h-9 text-sm"
+            >
+              <option value="upi_fraud">UPI Fraud</option>
+              <option value="fake_app">Fake App</option>
+              <option value="deepfake">Deepfake</option>
+              <option value="sextortion">Sextortion</option>
+              <option value="job_scam">Job Scam</option>
+              <option value="loan_fraud">Loan Fraud</option>
+            </select>
+          </div>
+        </div>
+
+        {(helplineLoading || helplineError) && (
+          <div className="mb-3 text-xs">
+            {helplineLoading && <span className="text-veyron-muted">{t('Loading helplines...', 'हेल्पलाइन लोड हो रही हैं...')}</span>}
+            {helplineError && <span className="text-amber-800">{helplineError}</span>}
+          </div>
+        )}
+
+        <div className="space-y-2.5">
+          {filteredPortals.map((portal) => {
+            const Icon = portal.icon;
+            const expanded = expandedPortal === portal.id;
+            return (
+              <Surface key={portal.id} className="overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setExpandedPortal(expanded ? null : portal.id)}
+                  aria-expanded={expanded}
+                  className="w-full flex items-center gap-3.5 p-4 text-left hover:bg-veyron-raised transition-colors"
+                >
+                  <div className="w-9 h-9 rounded-[8px] bg-veyron-raised border border-veyron-line flex items-center justify-center flex-shrink-0 text-veyron-brand">
+                    <Icon className="w-4 h-4" strokeWidth={1.75} />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center flex-wrap gap-2 mb-0.5">
+                      <span className="text-veyron-ink font-medium text-sm">{portal.shortName}</span>
+                      <span className={`px-2 py-0.5 text-[10px] font-mono font-semibold rounded-[5px] border ${portal.badgeColor}`}>
+                        {portal.badge}
+                      </span>
+                    </div>
+                    <p className="text-veyron-secondary text-xs leading-relaxed">{portal.useCase}</p>
+                  </div>
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    {portal.phone && (
+                      <a
+                        href={`tel:${portal.phone}`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="p-2 text-veyron-brand hover:bg-veyron-raised rounded-[6px] transition-colors"
+                        aria-label={`Call ${portal.phone}`}
+                      >
+                        <Phone className="w-4 h-4" />
+                      </a>
+                    )}
+                    {expanded ? <ChevronUp className="w-4 h-4 text-veyron-muted" /> : <ChevronDown className="w-4 h-4 text-veyron-muted" />}
+                  </div>
+                </button>
+
+                {expanded && (
+                  <div className="px-4 pb-4 border-t border-veyron-line pt-4">
+                    <p className="text-veyron-ink text-xs font-medium mb-2">{t('How to file', 'कैसे दर्ज करें')}</p>
+                    <ol className="space-y-1.5 mb-4">
+                      {portal.steps.map((step, i) => (
+                        <li key={i} className="flex gap-2.5 text-sm text-veyron-secondary">
+                          <span className="text-veyron-brand font-mono text-xs font-semibold flex-shrink-0 mt-0.5">{i + 1}.</span>
+                          <span>{step}</span>
+                        </li>
+                      ))}
+                    </ol>
+                    <a
+                      href={portal.url}
+                      target={portal.url.startsWith('http') ? '_blank' : undefined}
+                      rel={portal.url.startsWith('http') ? 'noopener noreferrer' : undefined}
+                      className="inline-flex items-center gap-2 px-3.5 h-9 bg-veyron-raised hover:bg-veyron-elevated border border-veyron-edge text-veyron-ink text-xs font-medium rounded-[8px] transition-colors"
+                    >
+                      {portal.url.startsWith('http') ? (
+                        <>
+                          <ExternalLink className="w-3.5 h-3.5 text-veyron-brand" />
+                          <span>{t('Open Portal', 'पोर्टल खोलें')}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Phone className="w-3.5 h-3.5 text-veyron-brand" />
+                          <span>{t('Call Now', 'अभी कॉल करें')}</span>
+                        </>
+                      )}
+                    </a>
+                  </div>
+                )}
+              </Surface>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* State Cyber Cell Locator */}
+      <section className="mb-12">
+        <h2 className="font-display text-xl font-semibold text-veyron-ink mb-4 flex items-center gap-2">
+          <MapPin className="w-5 h-5 text-veyron-brand" strokeWidth={1.75} />
+          <span>{t('Nearest State Cyber Cell', 'निकटतम राज्य साइबर सेल')}</span>
+        </h2>
+
+        <Surface className="p-5 sm:p-6">
+          <div className="mb-5 pb-5 border-b border-veyron-line">
+            <label htmlFor="state-select" className="text-veyron-secondary text-sm font-medium block mb-2">
+              {t('Select state or use GPS location', 'अपना राज्य चुनें या लोकेशन का उपयोग करें')}
+            </label>
+            <div className="flex flex-wrap items-center gap-3">
               <select
+                id="state-select"
                 value={selectedState}
                 onChange={(e) => setSelectedState(e.target.value)}
-                className="bg-[#060d1f] border border-slate-700 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-cyan-500/50 w-full sm:w-auto"
+                className="v-input px-3.5 h-10 text-sm w-full sm:w-64"
               >
                 {(cyberCell?.states?.length ? cyberCell.states : [selectedState]).map((s) => (
                   <option key={s} value={s}>{s}</option>
                 ))}
               </select>
-              <button
-                onClick={detectLocation}
-                disabled={cyberCellLoading}
-                className="mt-3 inline-flex items-center gap-2 px-4 py-2.5 bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 text-sm font-semibold rounded-xl hover:bg-cyan-500/20 disabled:opacity-60 transition-all"
-              >
-                {cyberCellLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Navigation className="w-4 h-4" />}
-                {t('Use My Location', 'मेरी लोकेशन')}
-              </button>
-              {cyberCellError && <p className="text-red-300 text-sm mt-3">{cyberCellError}</p>}
-            </div>
 
-            {stateCell && (
-              <div className="space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 pb-4 border-b border-white/10">
-                  <div>
-                    <p className="text-white font-semibold">{cyberCell?.state} Cyber Cell</p>
-                    <p className="text-slate-500 text-sm">
-                      {stateCell.city}{stateCell.distanceKm != null ? ` - ${stateCell.distanceKm} km (straight-line distance)` : ''}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <a href={`tel:${stateCell.phone}`} className="inline-flex items-center gap-1.5 px-3 py-2 bg-green-500/10 border border-green-500/30 text-green-400 rounded-xl text-sm font-semibold">
-                      <Phone className="w-4 h-4" /> Call
-                    </a>
-                    <a href={`mailto:${stateCell.email}`} className="inline-flex items-center gap-1.5 px-3 py-2 bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 rounded-xl text-sm font-semibold">
-                      <Mail className="w-4 h-4" /> Email
-                    </a>
-                    <a href={stateCell.googleMapsLink} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-2 bg-teal-500/10 border border-teal-500/30 text-teal-400 rounded-xl text-sm font-semibold">
-                      <MapPin className="w-4 h-4" /> Directions
-                    </a>
-                  </div>
-                </div>
-                <div className="grid sm:grid-cols-2 gap-4">
+              <ActionButton
+                type="button"
+                variant="secondary"
+                size="md"
+                onClick={detectLocation}
+                busyLabel={cyberCellLoading && t('Loading', 'लोड हो रहा है')}
+              >
+                <Navigation className="w-4 h-4 text-veyron-brand" />
+                <span>{t('Use My Location', 'मेरी लोकेशन')}</span>
+              </ActionButton>
+            </div>
+            {cyberCellError && <p className="text-red-700 text-sm mt-3">{cyberCellError}</p>}
+          </div>
+
+          {stateCell && (
+            <div className="space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
                 <div>
-                  <p className="text-slate-500 text-xs mb-1">{t('Address', 'पता')}</p>
-                  <p className="text-white text-sm">{stateCell.address}</p>
+                  <p className="text-veyron-ink font-semibold text-base">{cyberCell?.state} Cyber Cell</p>
+                  <p className="text-veyron-secondary text-sm mt-0.5">
+                    {stateCell.city}
+                    {stateCell.distanceKm != null ? ` · ${stateCell.distanceKm} km (straight-line distance)` : ''}
+                  </p>
                 </div>
-                <div>
-                  <p className="text-slate-500 text-xs mb-1">{t('Phone', 'फोन')}</p>
-                  <a href={`tel:${stateCell.phone}`} className="text-cyan-400 text-sm hover:text-cyan-300 transition-colors">{stateCell.phone}</a>
-                </div>
-                <div>
-                  <p className="text-slate-500 text-xs mb-1">{t('Email', 'ईमेल')}</p>
-                  <a href={`mailto:${stateCell.email}`} className="text-cyan-400 text-sm hover:text-cyan-300 transition-colors truncate block">{stateCell.email}</a>
-                </div>
-                <div>
+
+                <div className="flex flex-wrap gap-2">
+                  <a
+                    href={`tel:${stateCell.phone}`}
+                    className="inline-flex items-center gap-1.5 px-3 h-9 bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 rounded-[8px] text-xs font-medium transition-colors"
+                  >
+                    <Phone className="w-3.5 h-3.5" /> Call
+                  </a>
+                  <a
+                    href={`mailto:${stateCell.email}`}
+                    className="inline-flex items-center gap-1.5 px-3 h-9 bg-veyron-raised border border-veyron-line text-veyron-ink hover:bg-veyron-elevated rounded-[8px] text-xs font-medium transition-colors"
+                  >
+                    <Mail className="w-3.5 h-3.5 text-veyron-brand" /> Email
+                  </a>
                   <a
                     href={stateCell.googleMapsLink}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 text-teal-400 text-sm hover:text-teal-300 transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 h-9 bg-blue-50 border border-blue-200 text-veyron-deep hover:bg-blue-100 rounded-[8px] text-xs font-medium transition-colors"
                   >
-                    <MapPin className="w-4 h-4" />
-                    {t('Get Directions', 'दिशा-निर्देश पाएं')}
+                    <MapPin className="w-3.5 h-3.5" /> Directions
                   </a>
                 </div>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-4 text-sm">
+                <div className="bg-veyron-raised border border-veyron-line rounded-[10px] p-3.5">
+                  <p className="text-veyron-muted text-xs mb-1">{t('Address', 'पता')}</p>
+                  <p className="text-veyron-ink leading-relaxed">{stateCell.address}</p>
                 </div>
-                {mapSrc && (
-                  <iframe
-                    title="Nearest cyber cell map"
-                    src={mapSrc}
-                    className="w-full h-64 rounded-xl border border-slate-700/50"
-                    loading="lazy"
-                  />
-                )}
+                <div className="bg-veyron-raised border border-veyron-line rounded-[10px] p-3.5 space-y-2">
+                  <div>
+                    <p className="text-veyron-muted text-xs mb-0.5">{t('Phone', 'फोन')}</p>
+                    <a href={`tel:${stateCell.phone}`} className="text-veyron-brand font-mono text-sm hover:text-veyron-deep transition-colors">
+                      {stateCell.phone}
+                    </a>
+                  </div>
+                  <div>
+                    <p className="text-veyron-muted text-xs mb-0.5">{t('Email', 'ईमेल')}</p>
+                    <a href={`mailto:${stateCell.email}`} className="text-veyron-brand text-sm hover:text-veyron-deep transition-colors truncate block">
+                      {stateCell.email}
+                    </a>
+                  </div>
+                </div>
               </div>
-            )}
-          </div>
-        </div>
 
-        {/* Auto Complaint Generator */}
-        <div>
-          <h2 className="font-['Space_Grotesk'] text-xl font-bold text-white mb-4 flex items-center gap-2">
-            <FileText className="w-5 h-5 text-cyan-400" />
-            {t('Auto Complaint Draft Generator', 'स्वचालित शिकायत ड्राफ्ट')}
-          </h2>
-          <div className="bg-white/5 backdrop-blur-xl border border-slate-700/50 rounded-2xl p-5 mb-4">
-            <label className="text-slate-400 text-sm font-medium block mb-2">
-              {t('Describe your incident briefly', 'अपनी घटना संक्षेप में बताएं')}
-            </label>
-            <textarea
-              value={incidentDesc}
-              onChange={(e) => setIncidentDesc(e.target.value)}
-              placeholder={t('e.g., I received a UPI fraud call and lost Rs. 50,000...', 'जैसे: मुझे UPI धोखाधड़ी का कॉल आया और Rs. 50,000 गए...')}
-              rows={3}
-              className="w-full bg-[#060d1f] border border-slate-700 rounded-xl px-4 py-3 text-white text-sm placeholder-slate-600 focus:outline-none focus:border-cyan-500/50 transition-colors resize-none"
-            />
-          </div>
-          <button
-            onClick={generateComplaint}
-            disabled={generating || !incidentDesc.trim()}
-            className="flex items-center gap-2 px-6 py-3 bg-cyan-500 hover:bg-cyan-400 disabled:bg-slate-700 text-[#060d1f] font-bold rounded-xl transition-all mb-6"
-          >
-            {generating ? <><Loader2 className="w-4 h-4 animate-spin" />{t('Generating...', 'बन रहा है...')}</> : <>{t('Generate Draft', 'ड्राफ्ट बनाएं')}</>}
-          </button>
-
-          {draft && (
-            <div>
-              <div className="bg-white/5 backdrop-blur-xl border border-cyan-500/20 rounded-2xl p-5 mb-4">
-                <pre className="text-slate-300 text-sm leading-relaxed whitespace-pre-wrap font-sans">{draft}</pre>
-              </div>
-              <div className="flex gap-3">
-                <button onClick={copy} className="flex items-center gap-2 px-4 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-[#060d1f] font-bold rounded-xl transition-all text-sm">
-                  {copied ? <><CheckCircle className="w-4 h-4" />{t('Copied!', 'कॉपी हुआ!')}</> : <><Copy className="w-4 h-4" />{t('Copy', 'कॉपी करें')}</>}
-                </button>
-                <a href="https://cybercrime.gov.in" target="_blank" rel="noopener noreferrer"
-                  className="flex items-center gap-2 px-4 py-2.5 bg-[#0a1628] border border-cyan-500/30 text-cyan-400 font-semibold rounded-xl hover:bg-cyan-500/10 transition-all text-sm">
-                  <ExternalLink className="w-4 h-4" /> {t('Submit on cybercrime.gov.in', 'cybercrime.gov.in पर जमा करें')}
-                </a>
-              </div>
+              {mapSrc && (
+                <iframe
+                  title="Nearest cyber cell map"
+                  src={mapSrc}
+                  className="w-full h-64 rounded-[10px] border border-veyron-line"
+                  loading="lazy"
+                />
+              )}
             </div>
           )}
-        </div>
-      </div>
-    </div>
+        </Surface>
+      </section>
+
+      {/* Auto Complaint Draft Generator */}
+      <section>
+        <h2 className="font-display text-xl font-semibold text-veyron-ink mb-4 flex items-center gap-2">
+          <FileText className="w-5 h-5 text-veyron-brand" strokeWidth={1.75} />
+          <span>{t('Complaint Draft Generator', 'स्वचालित शिकायत ड्राफ्ट')}</span>
+        </h2>
+
+        <Surface className="p-5 sm:p-6 mb-4">
+          <label htmlFor="complaint-desc-input" className="text-veyron-secondary text-sm font-medium block mb-2">
+            {t('Describe your incident briefly', 'अपनी घटना संक्षेप में बताएं')}
+          </label>
+          <textarea
+            id="complaint-desc-input"
+            value={incidentDesc}
+            onChange={(e) => setIncidentDesc(e.target.value)}
+            placeholder={t('e.g., I received a UPI fraud call and lost Rs. 50,000...', 'जैसे: मुझे UPI धोखाधड़ी का कॉल आया और Rs. 50,000 गए...')}
+            rows={3}
+            className="w-full v-input px-3.5 py-3 text-sm resize-none"
+          />
+          <div className="mt-4">
+            <ActionButton
+              variant="primary"
+              size="md"
+              onClick={generateComplaint}
+              busyLabel={generating && t('Generating', 'ड्राफ़्ट बन रहा है')}
+              disabled={!incidentDesc.trim()}
+            >
+              {t('Generate Draft', 'ड्राफ्ट बनाएं')}
+            </ActionButton>
+          </div>
+        </Surface>
+
+        {draft && (
+          <Surface className="p-5 sm:p-6">
+            <pre className="text-veyron-ink text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] font-sans bg-veyron-canvas border border-veyron-line rounded-[10px] p-4 mb-4">
+              {draft}
+            </pre>
+            <div className="flex flex-wrap gap-3">
+              <CopyButton text={draft} label={t('Copy draft', 'ड्राफ़्ट कॉपी करें')} variant="primary" size="md" />
+              <a
+                href="https://cybercrime.gov.in"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-4 h-10 bg-veyron-raised hover:bg-veyron-elevated border border-veyron-line text-veyron-ink font-medium rounded-[8px] transition-colors text-sm"
+              >
+                <ExternalLink className="w-4 h-4 text-veyron-brand" />
+                <span>{t('Submit on cybercrime.gov.in', 'cybercrime.gov.in पर जमा करें')}</span>
+              </a>
+            </div>
+          </Surface>
+        )}
+      </section>
+    </PageShell>
   );
 }

@@ -1,9 +1,11 @@
-import { useState } from 'react';
-import { Smartphone, AlertTriangle, CheckCircle, XCircle, Loader2, Shield, Info, AlertCircle } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Smartphone, AlertTriangle, CheckCircle, XCircle, Shield, Info, AlertCircle, ExternalLink } from 'lucide-react';
 import { useLang } from '../context/LanguageContext';
 import { checkApp } from '../api';
+import { recordUserActivity } from '../lib/userStats';
+import { ActionButton, PageHeader, PageShell, Surface } from '../components/ui/DesignSystem';
 
-type Verdict = 'official' | 'suspicious' | 'fake' | null;
+type Verdict = 'listed' | 'suspicious' | 'fake' | 'unknown';
 
 interface Permission {
   name: string;
@@ -14,18 +16,12 @@ interface Permission {
 interface AppResult {
   verdict: Verdict;
   appName: string;
-  developer: string;
-  developerVerified: boolean;
+  developer: string | null;
+  packageId: string | null;
   rating: number | null;
   downloads: string | null;
   permissions: Permission[];
   risks: string[];
-  isGovApp: boolean;
-  govMatchesDatabase: boolean;
-  playStoreSource: boolean;
-  action: string;
-  summary: string;
-  uninstallSteps?: string[];
   officialAlternative?: string;
   officialPlayLink?: string | null;
   playStoreLink?: string | null;
@@ -33,24 +29,50 @@ interface AppResult {
 }
 
 const GOV_APPS: Record<string, { official: string; developer: string; pkg: string; link: string }> = {
-  'aadhaar': { official: 'Aadhaar', developer: 'UIDAI', pkg: 'in.gov.uidai.pehchaan', link: 'https://play.google.com/store/apps/details?id=in.gov.uidai.pehchaan' },
-  'maadhaar': { official: 'mAadhaar', developer: 'UIDAI', pkg: 'in.gov.uidai.mAadhaarPlus', link: 'https://play.google.com/store/apps/details?id=in.gov.uidai.mAadhaarPlus' },
-  'umang': { official: 'UMANG', developer: 'National e-Governance Division', pkg: 'in.gov.umang.negd.g2c', link: 'https://play.google.com/store/apps/details?id=in.gov.umang.negd.g2c' },
-  'digilocker': { official: 'DigiLocker', developer: 'National e-Governance Division', pkg: 'com.digilocker.android', link: 'https://play.google.com/store/apps/details?id=com.digilocker.android' },
-  'irctc': { official: 'IRCTC Rail Connect', developer: 'CRIS', pkg: 'cris.org.in.prs.ima', link: 'https://play.google.com/store/apps/details?id=cris.org.in.prs.ima' },
-  'bhim': { official: 'BHIM', developer: 'National Payments Corporation of India', pkg: 'in.org.npci.upiapp', link: 'https://play.google.com/store/apps/details?id=in.org.npci.upiapp' },
+  aadhaar: { official: 'Aadhaar', developer: 'UIDAI', pkg: 'in.gov.uidai.pehchaan', link: 'https://play.google.com/store/apps/details?id=in.gov.uidai.pehchaan' },
+  maadhaar: { official: 'mAadhaar', developer: 'UIDAI', pkg: 'in.gov.uidai.mAadhaarPlus', link: 'https://play.google.com/store/apps/details?id=in.gov.uidai.mAadhaarPlus' },
+  umang: { official: 'UMANG', developer: 'National e-Governance Division', pkg: 'in.gov.umang.negd.g2c', link: 'https://play.google.com/store/apps/details?id=in.gov.umang.negd.g2c' },
+  digilocker: { official: 'DigiLocker', developer: 'National e-Governance Division', pkg: 'com.digilocker.android', link: 'https://play.google.com/store/apps/details?id=com.digilocker.android' },
+  irctc: { official: 'IRCTC Rail Connect', developer: 'CRIS', pkg: 'cris.org.in.prs.ima', link: 'https://play.google.com/store/apps/details?id=cris.org.in.prs.ima' },
+  bhim: { official: 'BHIM', developer: 'National Payments Corporation of India', pkg: 'in.org.npci.upiapp', link: 'https://play.google.com/store/apps/details?id=in.org.npci.upiapp' },
   'pm kisan': { official: 'PM Kisan', developer: 'Ministry of Agriculture', pkg: 'com.nic.pmkisan', link: 'https://play.google.com/store/apps/details?id=com.nic.pmkisan' },
-  'cowin': { official: 'CoWIN', developer: 'Ministry of Health and Family Welfare', pkg: 'com.cowin.gov.in', link: 'https://play.google.com/store/apps/details?id=com.cowin.gov.in' },
+  cowin: { official: 'CoWIN', developer: 'Ministry of Health and Family Welfare', pkg: 'com.cowin.gov.in', link: 'https://play.google.com/store/apps/details?id=com.cowin.gov.in' },
   'aarogya setu': { official: 'Aarogya Setu', developer: 'National Informatics Centre', pkg: 'nic.goi.aarogyasetu', link: 'https://play.google.com/store/apps/details?id=nic.goi.aarogyasetu' },
 };
 
 const verdictConfig = {
-  official: { icon: CheckCircle, color: 'text-green-400', bg: 'bg-green-500/10 border-green-500/30', label: 'OFFICIAL & VERIFIED', labelHi: 'आधिकारिक और सत्यापित' },
-  suspicious: { icon: AlertTriangle, color: 'text-yellow-400', bg: 'bg-yellow-500/10 border-yellow-500/30', label: 'SUSPICIOUS', labelHi: 'संदिग्ध' },
-  fake: { icon: XCircle, color: 'text-red-400', bg: 'bg-red-500/10 border-red-500/30', label: 'FAKE / UNVERIFIED', labelHi: 'नकली / असत्यापित' },
+  listed: {
+    icon: Smartphone,
+    color: 'text-veyron-brand',
+    bg: 'bg-veyron-surface border-veyron-line',
+    label: 'Play Store listing found',
+    labelHi: 'Play Store पर ऐप मिला',
+  },
+  unknown: {
+    icon: Info,
+    color: 'text-amber-800',
+    bg: 'bg-amber-50 border-amber-200',
+    label: 'Listing unconfirmed',
+    labelHi: 'ऐप की पुष्टि नहीं हुई',
+  },
+  suspicious: {
+    icon: AlertTriangle,
+    color: 'text-amber-800',
+    bg: 'bg-amber-50 border-amber-200',
+    label: 'Review before installing',
+    labelHi: 'संदिग्ध',
+  },
+  fake: {
+    icon: XCircle,
+    color: 'text-red-700',
+    bg: 'bg-red-50 border-red-200',
+    label: 'Possible impersonation',
+    labelHi: 'नकली ऐप होने की आशंका',
+  },
 };
 
 export default function AppChecker() {
+  const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<AppResult | null>(null);
@@ -58,7 +80,7 @@ export default function AppChecker() {
   const { t } = useLang();
 
   async function check() {
-    if (!query.trim()) return;
+    if (loading || !query.trim()) return;
     setLoading(true);
     setResult(null);
     setError('');
@@ -70,43 +92,47 @@ export default function AppChecker() {
         reason: p.explanation || 'Permission review suggested.',
       }));
 
-      // Use real data from the API — do NOT hardcode developer/rating/downloads
-      const developer = data.developer || null;
-      const rating = typeof data.rating === 'number' ? data.rating : null;
-      const downloads = data.installs || data.downloads || null;
-      const playStoreSource = !!(developer && developer !== 'Official Government Source');
+      // An "official" verdict can be based on popularity alone. Only report
+      // the lookup outcome, while retaining any specific risk indicators.
+      const verdict: Verdict = data.verdict === 'fake' ? 'fake'
+        : data.lookupStatus !== 'confirmed' ? 'unknown'
+        : data.verdict === 'official' ? 'listed'
+        : data.verdict === 'suspicious' ? 'suspicious' : 'unknown';
 
       setResult({
-        verdict: data.verdict,
+        verdict,
         appName: data.appName || query.trim(),
-        developer: developer || (playStoreSource ? 'Unknown Developer' : 'Gov Database'),
-        developerVerified: data.verdict === 'official',
-        rating,
-        downloads,
+        developer: data.developer && data.developer !== 'Unknown' && data.developer !== 'Official Government Source'
+          ? data.developer : null,
+        packageId: data.officialPackage && data.officialPackage !== 'Unknown' ? data.officialPackage : null,
+        rating: typeof data.rating === 'number' ? data.rating : null,
+        downloads: data.installs || data.downloads || null,
         permissions,
         risks: Array.isArray(data.risks) ? data.risks : [],
-        isGovApp: Array.isArray(data.officialAlternatives) && data.officialAlternatives.length > 0,
-        govMatchesDatabase: data.verdict !== 'suspicious' && data.verdict !== 'fake',
-        playStoreSource,
-        action: data.recommendation || 'Review app details carefully.',
-        summary: data.englishSummary || '',
-        uninstallSteps: data.verdict === 'fake' ? [
-          'Settings → Apps → Select the app',
-          'Revoke all permissions first',
-          'Uninstall the app',
-          'Change any passwords entered in the app from a trusted device',
-        ] : undefined,
         officialAlternative: data.officialAlternatives?.[0]?.name,
-        officialPlayLink: typeof data.officialAlternatives?.[0]?.playStoreLink === 'string' && data.officialAlternatives[0].playStoreLink.startsWith('https://play.google.com/')
-          ? data.officialAlternatives[0].playStoreLink
-          : null,
-        playStoreLink: typeof data.playStoreLink === 'string' && data.playStoreLink.startsWith('https://play.google.com/')
-          ? data.playStoreLink
-          : null,
+        officialPlayLink:
+          typeof data.officialAlternatives?.[0]?.playStoreLink === 'string' &&
+          data.officialAlternatives[0].playStoreLink.startsWith('https://play.google.com/')
+            ? data.officialAlternatives[0].playStoreLink
+            : null,
+        playStoreLink:
+          typeof data.playStoreLink === 'string' && data.playStoreLink.startsWith('https://play.google.com/')
+            ? data.playStoreLink
+            : null,
         lookupStatus: data.lookupStatus,
       });
+      if (data.lookupStatus === 'confirmed' && verdict !== 'unknown') {
+        const label = verdictConfig[verdict];
+        recordUserActivity(
+          'app',
+          verdict === 'fake' ? 'dangerous' : 'suspicious',
+          verdict === 'listed'
+            ? t('Listing found. Check the publisher’s identity.', 'ऐप मिला। प्रकाशक की पहचान जाँचें।')
+            : t(label.label, label.labelHi)
+        );
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to check app. Please try again.');
+      setError(err instanceof Error ? err.message : t('Could not check this app. Try again.', 'ऐप की जाँच नहीं हो सकी। फिर कोशिश करें।'));
     } finally {
       setLoading(false);
     }
@@ -115,228 +141,248 @@ export default function AppChecker() {
   const vConf = result?.verdict ? verdictConfig[result.verdict] : null;
 
   return (
-    <div className="min-h-screen bg-[#060d1f] pt-16">
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12">
-        {/* Header */}
-        <div className="flex items-center gap-4 mb-8">
-          <div className="w-12 h-12 rounded-2xl bg-green-500/10 border border-green-500/20 flex items-center justify-center">
-            <Smartphone className="w-6 h-6 text-green-400" />
-          </div>
-          <div>
-            <h1 className="font-['Space_Grotesk'] text-3xl font-bold text-white">{t('App Authenticity Checker', 'ऐप प्रामाणिकता चेकर')}</h1>
-            <p className="text-slate-500">{t('Verify apps before or after installing', 'इंस्टॉल करने से पहले या बाद में ऐप जांचें')}</p>
-          </div>
-        </div>
+    <PageShell maxWidth="3xl">
+      <PageHeader
+        tool="app"
+        title={t('App checker', 'ऐप चेकर')}
+        subtitle={t(
+          'Review the developer, Play Store listing and permissions before you install an app.',
+          'इंस्टॉल करने से पहले ऐप के डेवलपर, Play Store लिस्टिंग और अनुमतियों की जाँच करें।'
+        )}
+      />
 
-        {/* Info */}
-        <div className="bg-green-500/10 border border-green-500/20 rounded-xl p-4 mb-8 flex gap-3">
-          <Info className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
-          <p className="text-slate-400 text-sm">
-            {t(
-              'Fake government apps are a major scam vector in India. Always verify app developers before installing. Our database includes 50+ official government apps.',
-              'नकली सरकारी ऐप्स भारत में बड़ा खतरा हैं। इंस्टॉल करने से पहले डेवलपर सत्यापित करें।'
-            )}
-          </p>
-        </div>
-
-        {/* Input */}
-        <div className="bg-[#0a1628] border border-slate-700/50 rounded-2xl p-6 mb-6">
-          <label className="text-slate-400 text-sm font-medium block mb-2">
-            {t('Enter app name or paste Play Store link', 'ऐप का नाम या Play Store लिंक डालें')}
-          </label>
-          <div className="relative">
-            <Smartphone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-600" />
+      {/* Input */}
+      <Surface className="p-5 sm:p-6 mb-4">
+        <label htmlFor="app-checker-input" className="text-veyron-secondary text-sm font-medium block mb-2.5">
+          {t('App name or Play Store link', 'ऐप का नाम या Play Store लिंक')}
+        </label>
+        <form className="flex flex-col sm:flex-row gap-3" onSubmit={(event) => { event.preventDefault(); check(); }}>
+          <div className="flex-1 relative">
+            <Smartphone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-veyron-muted" strokeWidth={1.75} />
             <input
+              id="app-checker-input"
+              ref={inputRef}
+              aria-describedby="app-checker-help"
+              readOnly={loading}
               type="text"
               value={query}
-              onChange={(e) => { setQuery(e.target.value); setResult(null); }}
-              onKeyDown={(e) => e.key === 'Enter' && check()}
-              placeholder={t('e.g., UMANG, DigiLocker, mAadhaar', 'जैसे UMANG, DigiLocker, mAadhaar')}
-              className="w-full bg-[#060d1f] border border-slate-700 rounded-xl pl-10 pr-4 py-3 text-white text-sm placeholder-slate-600 focus:outline-none focus:border-green-500/50 transition-colors"
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setResult(null);
+                setError('');
+              }}
+              placeholder={t('e.g. DigiLocker', 'जैसे DigiLocker')}
+              className="w-full v-input pl-10 pr-4 h-11 text-sm"
             />
           </div>
-          <p className="text-slate-600 text-xs mt-2">
-            {t('Try: Aadhaar, IRCTC, BHIM, PM Kisan, Income Tax, DigiLocker, UMANG', 'आज़माएं: Aadhaar, IRCTC, BHIM, DigiLocker')}
-          </p>
+          <ActionButton
+            variant="primary"
+            size="md"
+            type="submit"
+            busyLabel={loading && t('Checking', 'जाँच जारी')}
+            disabled={!query.trim()}
+            className="h-11 px-5"
+          >
+            <Shield className="w-4 h-4" strokeWidth={1.75} />
+            <span>{t('Check App', 'ऐप जांचें')}</span>
+          </ActionButton>
+        </form>
+        <p id="app-checker-help" className="text-veyron-secondary text-xs leading-relaxed mt-3">
+          {t('Similar names can lead to the wrong app. Paste its Google Play link when possible.', 'मिलते-जुलते नामों से गलत ऐप मिल सकता है। हो सके तो Google Play लिंक पेस्ट करें।')}
+        </p>
+      </Surface>
+
+      {error && (
+        <div role="alert" className="mt-4 p-3.5 rounded-[10px] bg-red-50 border border-red-200 text-sm text-red-800 flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 text-red-700 flex-shrink-0 mt-0.5" />
+          <span>{error}</span>
         </div>
+      )}
 
-        <button
-          onClick={check}
-          disabled={loading || !query.trim()}
-          className="w-full flex items-center justify-center gap-3 py-4 bg-green-500 hover:bg-green-400 disabled:bg-slate-700 disabled:cursor-not-allowed text-[#060d1f] font-bold text-base rounded-xl transition-all"
-        >
-          {loading ? (
-            <><Loader2 className="w-5 h-5 animate-spin" />{t('Checking app...', 'ऐप जांच हो रही है...')}</>
-          ) : (
-            <><Shield className="w-5 h-5" />{t('Check App', 'ऐप जांचें')}</>
+      {/* Results */}
+      {result && vConf && (
+        <div className={`mt-8 border rounded-card p-5 sm:p-6 ${vConf.bg}`}>
+          <div className="flex items-start gap-4 pb-5 mb-5 border-b border-veyron-line">
+            <vConf.icon className={`w-9 h-9 ${vConf.color} flex-shrink-0`} strokeWidth={1.75} />
+            <div className="flex-1 min-w-0">
+              <p role="status" className={`font-display text-xl sm:text-2xl font-semibold ${vConf.color}`}>
+                {t(vConf.label, vConf.labelHi)}
+              </p>
+              <p className="text-veyron-ink font-medium mt-0.5 [overflow-wrap:anywhere]">{result.appName}</p>
+              <p className="text-veyron-secondary text-sm mt-1 [overflow-wrap:anywhere]">
+                {t('Developer', 'डेवलपर')} · {result.developer || t('Unknown', 'अज्ञात')}
+              </p>
+              {result.packageId && (
+                <p className="text-veyron-secondary font-mono text-xs mt-1 [overflow-wrap:anywhere]">{result.packageId}</p>
+              )}
+              {result.verdict === 'unknown' && (
+                <p className="text-amber-800 text-sm mt-3">
+                  {result.lookupStatus === 'not_found'
+                    ? t('No matching Play Store listing was found.', 'Play Store पर मेल खाता ऐप नहीं मिला।')
+                    : t('The Play Store check did not finish. Try again later.', 'Play Store की जाँच पूरी नहीं हुई। बाद में फिर कोशिश करें।')}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {result.lookupStatus === 'confirmed' && (
+            <div className="grid grid-cols-2 gap-3 mb-5">
+              <div className="bg-veyron-surface border border-veyron-line rounded-[10px] p-3.5 text-center">
+                <p className="text-veyron-ink font-mono font-semibold text-sm tabular-nums">
+                  {result.rating !== null ? `${result.rating.toFixed(1)} / 5` : '—'}
+                </p>
+                <p className="text-veyron-muted text-xs mt-0.5">{t('Rating', 'रेटिंग')}</p>
+              </div>
+              <div className="bg-veyron-surface border border-veyron-line rounded-[10px] p-3.5 text-center">
+                <p className="text-veyron-ink font-mono font-semibold text-sm tabular-nums [overflow-wrap:anywhere]">
+                  {result.downloads ?? '—'}
+                </p>
+                <p className="text-veyron-muted text-xs mt-0.5">{t('Installs', 'इंस्टॉल')}</p>
+              </div>
+            </div>
           )}
-        </button>
-        {error && <p className="mt-3 text-sm text-red-300">{error}</p>}
 
-        {/* Results */}
-        {result && vConf && (
-          <div className={`mt-8 border rounded-2xl p-6 ${vConf.bg}`}>
-            <div className="flex items-start gap-4 mb-6 pb-6 border-b border-white/10">
-              <vConf.icon className={`w-10 h-10 ${vConf.color} flex-shrink-0`} />
-              <div className="flex-1 min-w-0">
-                <p className={`font-['Space_Grotesk'] text-2xl font-bold ${vConf.color}`}>
-                  {t(vConf.label, vConf.labelHi)}
-                </p>
-                <p className="text-white font-medium mt-0.5 truncate">{result.appName}</p>
-                <div className="flex items-center flex-wrap gap-x-2 gap-y-1 mt-1">
-                  <span className="text-slate-400 text-xs">{t('Developer:', 'डेवलपर:')} {result.developer}</span>
-                  {result.developerVerified && (
-                    <span className="flex items-center gap-1 text-green-400 text-xs">
-                      <CheckCircle className="w-3 h-3" /> {t('Verified', 'सत्यापित')}
-                    </span>
-                  )}
+          {result.risks.length > 0 && result.risks[0] !== 'No major red flags detected.' && (
+            <div className="mb-5 space-y-2">
+              {result.risks.map((risk, i) => (
+                <div key={i} className="flex items-start gap-2.5 bg-red-50 border border-red-200 rounded-[8px] px-3.5 py-2.5">
+                  <AlertTriangle className="w-4 h-4 text-red-700 flex-shrink-0 mt-0.5" />
+                  <p className="text-red-800 text-sm [overflow-wrap:anywhere]">{risk}</p>
                 </div>
-                {result.playStoreSource && (
-                  <span className="inline-block mt-1.5 text-[10px] text-cyan-400 border border-cyan-500/30 bg-cyan-500/10 rounded px-1.5 py-0.5">
-                    {t('Live Play Store data', 'लाइव Play Store डेटा')}
-                  </span>
-                )}
-              </div>
+              ))}
             </div>
+          )}
 
-            {/* App stats — rendered from real API data */}
-            <div className="grid grid-cols-3 gap-3 mb-6">
-              <div className="bg-white/5 rounded-xl p-3 text-center">
-                <p className="text-white font-bold">
-                  {result.rating !== null ? `${result.rating.toFixed(1)}/5` : t('N/A', 'N/A')}
-                </p>
-                <p className="text-slate-500 text-xs">{t('Rating', 'रेटिंग')}</p>
-              </div>
-              <div className="bg-white/5 rounded-xl p-3 text-center">
-                <p className="text-white font-bold text-xs">{result.downloads ?? t('N/A', 'N/A')}</p>
-                <p className="text-slate-500 text-xs">{t('Installs', 'इंस्टॉल')}</p>
-              </div>
-              <div className="bg-white/5 rounded-xl p-3 text-center">
-                <p className={`font-bold text-sm ${result.govMatchesDatabase ? 'text-green-400' : 'text-slate-400'}`}>
-                  {result.isGovApp ? (result.govMatchesDatabase ? t('Gov ✓', 'सरकारी ✓') : t('No Match', 'नहीं मिला')) : t('N/A', 'N/A')}
-                </p>
-                <p className="text-slate-500 text-xs">{t('Gov DB', 'सरकारी DB')}</p>
-              </div>
-            </div>
-
-            {/* Risk flags from backend */}
-            {result.risks.length > 0 && result.risks[0] !== 'No major red flags detected.' && (
-              <div className="mb-6 space-y-2">
-                {result.risks.map((risk, i) => (
-                  <div key={i} className="flex items-start gap-2 bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2">
-                    <AlertTriangle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
-                    <p className="text-red-300 text-sm">{risk}</p>
+          {result.permissions.length > 0 && (
+            <div className="mb-5">
+              <p className="text-veyron-ink text-sm font-medium mb-3 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-amber-800" strokeWidth={1.75} />
+                <span>{t('Permission Audit', 'अनुमति ऑडिट')} ({result.permissions.length})</span>
+              </p>
+              <div className="space-y-2">
+                {result.permissions.map((p, i) => (
+                  <div
+                    key={i}
+                    className={`rounded-[10px] p-3 flex items-start gap-3 border ${
+                      p.dangerous
+                        ? 'bg-red-50 border-red-200'
+                        : 'bg-veyron-surface border-veyron-line'
+                    }`}
+                  >
+                    {p.dangerous ? (
+                      <AlertTriangle className="w-4 h-4 text-red-700 flex-shrink-0 mt-0.5" />
+                    ) : (
+                      <CheckCircle className="w-4 h-4 text-emerald-700 flex-shrink-0 mt-0.5" />
+                    )}
+                    <div className="min-w-0 [overflow-wrap:anywhere]">
+                      <p className={`text-sm font-mono font-medium ${p.dangerous ? 'text-red-800' : 'text-veyron-ink'}`}>{p.name}</p>
+                      <p className="text-veyron-secondary text-xs mt-0.5">{p.reason}</p>
+                    </div>
                   </div>
                 ))}
               </div>
-            )}
+            </div>
+          )}
 
-            {/* Permissions */}
-            {result.permissions.length > 0 && (
-              <div className="mb-6">
-                <p className="text-slate-300 text-sm font-medium mb-3 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-orange-400" />
-                  {t('Permission Audit', 'अनुमति ऑडिट')} ({result.permissions.length} {t('total', 'कुल')})
-                </p>
-                <div className="space-y-2">
-                  {result.permissions.map((p, i) => (
-                    <div key={i} className={`rounded-xl p-3 flex items-start gap-3 ${p.dangerous ? 'bg-red-500/10 border border-red-500/20' : 'bg-white/5'}`}>
-                      {p.dangerous ? (
-                        <AlertTriangle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
-                      ) : (
-                        <CheckCircle className="w-4 h-4 text-green-400 flex-shrink-0 mt-0.5" />
-                      )}
-                      <div>
-                        <p className={`text-sm font-mono font-medium ${p.dangerous ? 'text-red-300' : 'text-slate-300'}`}>{p.name}</p>
-                        <p className="text-slate-500 text-xs mt-0.5">{p.reason}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+          {result.verdict === 'fake' && (
+            <div className="bg-red-50 border border-red-200 rounded-[10px] p-4 mb-4">
+              <p className="text-red-700 font-medium text-sm mb-2">{t('If you installed a fake app', 'अगर आपने नकली ऐप इंस्टॉल किया है')}</p>
+              <ol className="space-y-1.5">
+                {[
+                  t('Open Settings → Apps and select the app.', 'सेटिंग्स → ऐप्स में जाकर ऐप चुनें।'),
+                  t('Revoke its permissions and uninstall it.', 'अनुमतियाँ हटाकर ऐप अनइंस्टॉल करें।'),
+                  t('Change any passwords you entered in the app from a trusted device.', 'किसी भरोसेमंद डिवाइस से ऐप में डाले गए पासवर्ड बदलें।'),
+                ].map((s, i) => (
+                  <li key={i} className="text-veyron-secondary text-sm flex gap-2">
+                    <span className="text-red-700 font-mono font-semibold flex-shrink-0">{i + 1}.</span>
+                    <span>{s}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
 
-            {/* Uninstall Steps */}
-            {result.uninstallSteps && (
-              <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-4 mb-4">
-                <p className="text-red-400 font-semibold text-sm mb-2">{t('Uninstall Immediately:', 'तुरंत अनइंस्टॉल करें:')}</p>
-                <ol className="space-y-1">
-                  {result.uninstallSteps.map((s, i) => (
-                    <li key={i} className="text-slate-400 text-sm flex gap-2">
-                      <span className="text-red-400 font-bold flex-shrink-0">{i + 1}.</span>{s}
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            )}
+          {result.playStoreLink && result.verdict === 'listed' && (
+            <div className="mb-4">
+              <a
+                href={result.playStoreLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 mt-2 text-veyron-brand text-sm hover:text-veyron-deep transition-colors"
+              >
+                <span>{t('View listing on Google Play', 'Google Play पर देखें')}</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          )}
 
-            {/* Official Store Listing for the Checked Application */}
-            {result.playStoreLink && result.verdict === 'official' && (
-              <div className="bg-green-500/10 border border-green-500/20 rounded-xl p-4 mb-4">
-                <p className="text-green-400 font-semibold text-sm mb-1">{t('Official Store Listing:', 'आधिकारिक स्टोर लिस्टिंग:')}</p>
-                <p className="text-white font-medium">{result.appName}</p>
-                <a href={result.playStoreLink} target="_blank" rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 mt-2 text-green-400 text-sm hover:text-green-300 transition-colors">
-                  {t('Download from Google Play Store', 'Google Play Store से डाउनलोड करें')} →
-                </a>
-              </div>
-            )}
-
-            {/* Official Alternative (when unverified or suspicious) */}
-            {result.officialAlternative && result.verdict !== 'official' && (
-              <div className="bg-green-500/10 border border-green-500/20 rounded-xl p-4 mb-4">
-                <p className="text-green-400 font-semibold text-sm mb-1">{t('Official Alternative:', 'आधिकारिक विकल्प:')}</p>
-                <p className="text-white font-medium">{result.officialAlternative}</p>
-                {result.officialPlayLink && (
-                  <a href={result.officialPlayLink} target="_blank" rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 mt-2 text-green-400 text-sm hover:text-green-300 transition-colors">
-                    {t('Download Official Alternative from Play Store', 'Play Store से आधिकारिक विकल्प डाउनलोड करें')} →
-                  </a>
-                )}
-              </div>
-            )}
-
-            {/* Unverified Play Store Search fallback when direct listing is unavailable */}
-            {!result.playStoreLink && (
-              <div className="bg-slate-800/40 border border-slate-700/40 rounded-xl p-4 mb-4">
-                <p className="text-slate-400 text-xs mb-1">{t('Direct verified listing unavailable.', 'प्रत्यक्ष सत्यापित लिस्टिंग अनुपलब्ध है।')}</p>
+          {result.officialAlternative && result.verdict !== 'listed' && (
+            <div className="bg-veyron-surface border border-veyron-line rounded-[10px] p-4 mb-4">
+              <p className="text-veyron-secondary font-medium text-xs mb-1">{t('Suggested listing to compare', 'तुलना के लिए सुझाया गया ऐप')}</p>
+              <p className="text-veyron-ink font-medium text-sm">{result.officialAlternative}</p>
+              {result.officialPlayLink && (
                 <a
-                  href={`https://play.google.com/store/search?q=${encodeURIComponent(result.appName)}&c=apps`}
+                  href={result.officialPlayLink}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-cyan-400 text-xs hover:text-cyan-300 transition-colors"
+                  className="inline-flex items-center gap-1.5 mt-2 text-emerald-700 text-sm hover:text-emerald-800 transition-colors"
                 >
-                  {t('Search on Google Play (Unverified Search)', 'Google Play पर खोजें (अपुष्ट खोज)')} →
+                  <span>{t('View suggestion on Google Play', 'सुझाया गया ऐप Google Play पर देखें')}</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
                 </a>
-              </div>
-            )}
-
-            <div className="bg-white/5 rounded-xl p-4 mb-6">
-              <p className="text-cyan-400 text-sm font-semibold mb-1">{t('Action:', 'कार्रवाई:')}</p>
-              <p className="text-slate-300 text-sm">{result.action}</p>
+              )}
             </div>
-            
+          )}
 
-          </div>
-        )}
-
-        {/* Gov App Quick Check */}
-        <div className="mt-12">
-          <h3 className="text-slate-300 font-semibold mb-4">{t('Quick Check: Official Government Apps', 'त्वरित जांच: आधिकारिक सरकारी ऐप्स')}</h3>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            {Object.entries(GOV_APPS).map(([key, val]) => (
-              <button
-                key={key}
-                onClick={() => { setQuery(val.official); setResult(null); }}
-                className="bg-[#0a1628] border border-slate-700/50 hover:border-green-500/20 rounded-xl p-3 text-left transition-all"
+          {(!result.playStoreLink || result.verdict === 'unknown') && (
+            <div className="bg-veyron-surface border border-veyron-line rounded-[10px] p-4 mb-4">
+              <a
+                href={`https://play.google.com/store/search?q=${encodeURIComponent(result.appName)}&c=apps`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-veyron-brand text-xs hover:text-veyron-deep transition-colors"
               >
-                <p className="text-white text-sm font-medium">{val.official}</p>
-                <p className="text-slate-600 text-xs mt-0.5">{val.developer.split(' ').slice(0, 2).join(' ')}</p>
-              </button>
-            ))}
+                <span>{t('Search on Google Play', 'Google Play पर खोजें')}</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+          )}
+
+          <div className="bg-veyron-surface border border-veyron-line rounded-[10px] p-4">
+            <p className="text-veyron-brand text-xs font-medium mb-1">{t('Recommended Action', 'अनुशंसित कार्रवाई')}</p>
+            <p className="text-veyron-ink text-sm">{t(
+              'Compare the developer and app link with the publisher’s website. Ratings and downloads alone cannot confirm the publisher’s identity.',
+              'प्रकाशक की वेबसाइट से डेवलपर और ऐप लिंक का मिलान करें। केवल रेटिंग और डाउनलोड से प्रकाशक की पहचान की पुष्टि नहीं होती।'
+            )}</p>
           </div>
         </div>
-      </div>
-    </div>
+      )}
+
+      {/* Gov App Quick Check */}
+      <section className="mt-12 pt-8 border-t border-veyron-line">
+        <h2 className="font-display text-lg font-semibold text-veyron-ink mb-4">
+          {t('Choose a government app to check', 'जाँच के लिए सरकारी ऐप चुनें')}
+        </h2>
+        <div className="grid min-[420px]:grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3">
+          {Object.entries(GOV_APPS).map(([key, val]) => (
+            <button
+              key={key}
+              type="button"
+              disabled={loading}
+              onClick={() => {
+                setQuery(val.official);
+                setResult(null);
+                setError('');
+                inputRef.current?.focus();
+              }}
+              className="flex flex-col bg-veyron-surface hover:bg-veyron-raised border border-veyron-line hover:border-veyron-edge rounded-[10px] p-3.5 text-left transition-colors v-btn-press disabled:opacity-50 disabled:cursor-wait"
+            >
+              <p className="text-veyron-ink text-sm font-medium">{val.official}</p>
+              <p className="text-veyron-muted text-xs leading-relaxed mt-0.5">{val.developer}</p>
+            </button>
+          ))}
+        </div>
+      </section>
+    </PageShell>
   );
 }

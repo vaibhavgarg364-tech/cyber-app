@@ -17,16 +17,25 @@ const LanguageContext = createContext<LanguageContextType>({
 });
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<Lang>('en');
+  const [lang, setLangState] = useState<Lang>(() => {
+    try {
+      return localStorage.getItem('veyron:lang') === 'hi' ? 'hi' : 'en';
+    } catch {
+      return 'en';
+    }
+  });
 
   useEffect(() => {
-    const saved = localStorage.getItem('veyron:lang');
-    if (saved === 'en' || saved === 'hi') setLangState(saved);
-  }, []);
+    document.documentElement.lang = lang;
+  }, [lang]);
 
   const setLang = (next: Lang) => {
     setLangState(next);
-    localStorage.setItem('veyron:lang', next);
+    try {
+      localStorage.setItem('veyron:lang', next);
+    } catch {
+      // Language switching still works when browser storage is disabled.
+    }
   };
 
   const toggleLang = () => setLang(lang === 'en' ? 'hi' : 'en');

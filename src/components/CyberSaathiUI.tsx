@@ -2,15 +2,15 @@
  * CyberSaathiUI — Pure visual sub-components for CyberSaathi.
  *
  * No business logic. No API calls. No voice logic.
- * These components receive props and render beautifully.
  */
 
 import { useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Bot, X, Send, Mic, Square, Volume2, VolumeX,
-  AlertTriangle, Loader2, ShieldCheck, ChevronRight, RefreshCw,
+  AlertTriangle, Loader2, ShieldCheck, ChevronRight, RefreshCw, PhoneCall, ExternalLink,
 } from 'lucide-react';
+import { resolveSafeChatAction } from '../lib/veyronFeatures';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -18,6 +18,8 @@ export interface QuickAction {
   type: string;
   target: string;
   label: string;
+  featureId?: string;
+  category?: string;
 }
 
 export interface Message {
@@ -25,6 +27,7 @@ export interface Message {
   content: string;
   timestamp: Date;
   quickActions?: QuickAction[];
+  incidentStage?: string;
 }
 
 // ─── Chat Header ────────────────────────────────────────────────────────────
@@ -47,33 +50,28 @@ export function ChatHeader({
 }: ChatHeaderProps) {
   return (
     <div className="cs-header">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_50%,rgba(0,224,255,0.14),transparent_50%)] opacity-70" />
-
-      <div className="relative z-10 flex items-center gap-3">
-        {/* Avatar with animated ring */}
+      <div className="flex items-center gap-3">
         <div className="cs-avatar">
-          <div className="cs-avatar-ring" />
-          <ShieldCheck className="w-5 h-5 text-cyan-400 relative z-10" />
+          <ShieldCheck className="w-4 h-4 text-veyron-brand" strokeWidth={1.75} />
         </div>
         <div>
-          <p className="text-white font-semibold text-sm tracking-tight">CyberSaathi</p>
+          <p className="text-veyron-ink font-medium text-sm tracking-tight">CyberSaathi</p>
           <div className="flex items-center gap-1.5">
-            <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${
-              isEmergency ? 'bg-orange-400' : 'bg-emerald-400'
+            <span className={`w-1.5 h-1.5 rounded-full ${
+              isEmergency ? 'bg-red-400' : 'bg-emerald-400'
             }`} />
             <p className={`text-[11px] font-medium ${
-              isEmergency ? 'text-orange-400' : 'text-emerald-400'
+              isEmergency ? 'text-red-700' : 'text-veyron-secondary'
             }`}>
               {isEmergency
-                ? t('Emergency Mode', 'आपातकालीन मोड')
-                : t('Active', 'सक्रिय')}
+                ? t('Emergency guidance', 'आपातकालीन सहायता')
+                : t('Safety assistant', 'सुरक्षा सहायक')}
             </p>
           </div>
         </div>
       </div>
 
-      <div className="relative z-10 flex items-center gap-1.5">
-        {/* TTS toggle */}
+      <div className="flex items-center gap-1">
         {ttsSupported && (
           <button
             type="button"
@@ -83,10 +81,10 @@ export function ChatHeader({
               }
               onToggleTts();
             }}
-            className={`p-1.5 rounded-lg transition-colors ${
+            className={`p-1.5 rounded-[7px] transition-colors ${
               ttsEnabled
-                ? 'text-cyan-400 bg-cyan-500/15'
-                : 'text-slate-500 hover:text-slate-300'
+                ? 'text-veyron-brand bg-blue-50'
+                : 'text-veyron-muted hover:text-veyron-ink'
             }`}
             aria-label={t('Toggle voice output', 'आवाज़ आउटपुट टॉगल')}
             title={
@@ -101,26 +99,25 @@ export function ChatHeader({
           </button>
         )}
 
-        {/* Speaking indicator */}
         {isSpeaking && (
           <button
             type="button"
             onClick={onStopSpeaking}
-            className="p-1.5 rounded-lg text-cyan-400 bg-cyan-500/15 animate-pulse"
+            className="p-1.5 rounded-[7px] text-veyron-brand bg-blue-50"
             title={t('Stop speaking', 'बोलना बंद करें')}
+            aria-label={t('Stop speaking', 'बोलना बंद करें')}
           >
             <Square className="w-3.5 h-3.5 fill-current" />
           </button>
         )}
 
-        {/* Close */}
         <button
           type="button"
           onClick={onClose}
-          className="p-1.5 text-slate-500 hover:text-white transition-colors"
+          className="p-1.5 rounded-[7px] text-veyron-muted hover:text-veyron-ink transition-colors"
           aria-label={t('Close chat', 'चैट बंद करें')}
         >
-          <X className="w-5 h-5" />
+          <X className="w-4 h-4" />
         </button>
       </div>
     </div>
@@ -132,14 +129,14 @@ export function ChatHeader({
 function formatContent(text: string) {
   return text.split('\n').map((line, i, lines) => {
     if (line.startsWith('**') && line.endsWith('**')) {
-      return <strong key={i} className="text-cyan-300">{line.slice(2, -2)}</strong>;
+      return <strong key={i} className="text-veyron-ink font-semibold">{line.slice(2, -2)}</strong>;
     }
     const parts = line.split(/(\*\*[^*]+\*\*)/g);
     return (
       <span key={i}>
         {parts.map((part, j) =>
           part.startsWith('**') && part.endsWith('**')
-            ? <strong key={j} className="text-cyan-300">{part.slice(2, -2)}</strong>
+            ? <strong key={j} className="text-veyron-ink font-semibold">{part.slice(2, -2)}</strong>
             : part
         )}
         {i < lines.length - 1 && <br />}
@@ -158,14 +155,14 @@ export function MessageBubble({ msg, onSpeakMessage }: MessageBubbleProps) {
   const isUser = msg.role === 'user';
   return (
     <motion.div
-      initial={{ opacity: 0, y: 8 }}
+      initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.2, ease: 'easeOut' }}
+      transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
       className={`cs-msg-row ${isUser ? 'cs-msg-row-user' : 'cs-msg-row-bot'}`}
     >
       {!isUser && (
         <div className="cs-bot-avatar">
-          <Bot className="w-3.5 h-3.5 text-cyan-400" />
+          <Bot className="w-3.5 h-3.5 text-veyron-brand" />
         </div>
       )}
       <div
@@ -173,47 +170,62 @@ export function MessageBubble({ msg, onSpeakMessage }: MessageBubbleProps) {
       >
         {formatContent(msg.content)}
         {msg.quickActions && msg.quickActions.length > 0 && (
-          <div className="mt-2.5 flex flex-wrap gap-1.5">
-            {msg.quickActions.map((action, idx) =>
-              action.type === 'navigate' ? (
-                <button
-                  key={`${action.label}-${idx}`}
-                  onClick={() =>
-                    window.dispatchEvent(
-                      new CustomEvent('cybersaathi:navigate', {
-                        detail: { page: action.target },
-                      })
-                    )
-                  }
-                  className="cs-chip cs-chip-action"
-                >
-                  {action.label}
-                  <ChevronRight className="w-3 h-3 ml-0.5" />
-                </button>
-              ) : (
+          <div className="mt-2.5 flex flex-wrap gap-1.5" data-testid="chat-actions">
+            {msg.quickActions.map((rawAction, idx) => {
+              const action = resolveSafeChatAction(rawAction);
+              if (!action) return null;
+
+              if (action.type === 'navigate') {
+                return (
+                  <button
+                    key={`${action.target}-${idx}`}
+                    type="button"
+                    data-testid={`chat-action-${action.target}`}
+                    onClick={() =>
+                      window.dispatchEvent(
+                        new CustomEvent('cybersaathi:navigate', {
+                          detail: { page: action.target },
+                        })
+                      )
+                    }
+                    className="cs-chip cs-chip-action"
+                  >
+                    {action.label}
+                    <ChevronRight className="w-3 h-3 ml-1" />
+                  </button>
+                );
+              }
+
+              const isCall = action.type === 'call';
+              return (
                 <a
-                  key={`${action.label}-${idx}`}
-                  href={action.type === 'call' ? `tel:${action.target}` : action.target}
-                  target={action.target.startsWith('http') ? '_blank' : undefined}
+                  key={`${action.target}-${idx}`}
+                  href={isCall ? `tel:${action.target}` : action.target}
+                  target={isCall ? undefined : '_blank'}
                   rel="noopener noreferrer"
-                  className="cs-chip cs-chip-action"
+                  className={`cs-chip ${isCall ? 'cs-chip-emergency' : 'cs-chip-external'}`}
                 >
+                  {isCall ? (
+                    <PhoneCall className="w-3 h-3 mr-1" />
+                  ) : (
+                    <ExternalLink className="w-3 h-3 mr-1" />
+                  )}
                   {action.label}
                 </a>
-              )
-            )}
+              );
+            })}
           </div>
         )}
         {!isUser && onSpeakMessage && (
-          <div className="mt-2.5 pt-1.5 border-t border-slate-700/40 flex items-center justify-between">
+          <div className="mt-2 pt-1.5 border-t border-veyron-line flex items-center justify-between">
             <button
               type="button"
               onClick={() => onSpeakMessage(msg.content)}
-              className="text-[11px] text-slate-400 hover:text-cyan-300 transition-colors inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-800/40 hover:bg-slate-700/60"
+              className="text-[11px] text-veyron-muted hover:text-veyron-ink transition-colors inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[5px] bg-veyron-raised hover:bg-veyron-elevated"
               title="Listen to this response"
               aria-label="Listen to this response"
             >
-              <Volume2 className="w-3 h-3 text-cyan-400" />
+              <Volume2 className="w-3 h-3 text-veyron-brand" />
               <span>Listen</span>
             </button>
           </div>
@@ -229,10 +241,10 @@ export function TypingIndicator() {
   return (
     <div className="cs-msg-row cs-msg-row-bot">
       <div className="cs-bot-avatar">
-        <Bot className="w-3.5 h-3.5 text-cyan-400" />
+        <Bot className="w-3.5 h-3.5 text-veyron-brand" />
       </div>
       <div className="cs-bubble cs-bubble-bot cs-typing-bubble">
-        <span className="cs-typing-label">Analyzing</span>
+        <span className="cs-typing-label">Reviewing</span>
         <span className="cs-typing-dot" style={{ animationDelay: '0ms' }} />
         <span className="cs-typing-dot" style={{ animationDelay: '150ms' }} />
         <span className="cs-typing-dot" style={{ animationDelay: '300ms' }} />
@@ -265,16 +277,14 @@ interface EmergencyBannerProps {
 
 export function EmergencyBanner({ t }: EmergencyBannerProps) {
   return (
-    <div className="px-4 py-2 bg-orange-950/30 border-t border-orange-500/20 flex items-center gap-2 flex-shrink-0">
-      <AlertTriangle className="w-3.5 h-3.5 text-orange-400 flex-shrink-0" />
-      <p className="text-orange-300/90 text-[11px] font-medium">
+    <div className="px-4 py-2 bg-red-50 border-t border-red-200 flex items-center gap-2 flex-shrink-0">
+      <AlertTriangle className="w-3.5 h-3.5 text-red-700 flex-shrink-0" />
+      <p className="text-red-800 text-[11px] font-medium">
         {t('Crisis? Call 1930 or iCall 9152987821', 'संकट? 1930 या iCall 9152987821 पर कॉल करें')}
       </p>
     </div>
   );
 }
-
-
 
 // ─── Mic Button ─────────────────────────────────────────────────────────────
 
@@ -314,7 +324,7 @@ export function MicButton({ isListening, voiceSupported, onToggle, t }: MicButto
   );
 }
 
-// ─── Chat Input Bar (mobile-optimized with auto-growing textarea) ───────────
+// ─── Chat Input Bar ─────────────────────────────────────────────────────────
 
 interface ChatInputProps {
   input: string;
@@ -333,18 +343,23 @@ export function ChatInput({
 }: ChatInputProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  // Auto-resize textarea as content grows (max 4 lines)
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => textareaRef.current?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
   useEffect(() => {
     const el = textareaRef.current;
     if (el) {
       el.style.height = 'auto';
-      el.style.height = Math.min(el.scrollHeight, 96) + 'px'; // 96px ≈ 4 lines
+      const nextHeight = Math.min(el.scrollHeight, 96);
+      el.style.height = `${Math.max(40, nextHeight)}px`;
+      el.style.overflowY = el.scrollHeight > 96 ? 'auto' : 'hidden';
     }
   }, [input]);
 
   return (
     <div className="cs-input-area">
-      {/* Listening indicator overlay */}
       <AnimatePresence>
         {isListening && (
           <motion.div
@@ -364,10 +379,10 @@ export function ChatInput({
       </AnimatePresence>
 
       <div className="cs-input-row">
-        {/* Auto-growing textarea for mobile-friendly input */}
         <textarea
           ref={textareaRef}
           id="cybersaathi-input"
+          aria-label={t('Message CyberSaathi', 'CyberSaathi को संदेश लिखें')}
           value={input}
           onChange={(e) => onInputChange(e.target.value)}
           onKeyDown={(e) => {
@@ -386,7 +401,6 @@ export function ChatInput({
           rows={1}
         />
 
-        {/* Mic button */}
         <MicButton
           isListening={isListening}
           voiceSupported={voiceSupported}
@@ -394,7 +408,6 @@ export function ChatInput({
           t={t}
         />
 
-        {/* Send button */}
         <button
           type="button"
           onClick={onSend}
@@ -413,7 +426,7 @@ export function ChatInput({
   );
 }
 
-// ─── Error Display (with retry button) ──────────────────────────────────────
+// ─── Error Display ──────────────────────────────────────────────────────────
 
 interface ErrorDisplayProps {
   error: string;
@@ -423,11 +436,7 @@ interface ErrorDisplayProps {
 export function ErrorDisplay({ error, onRetry }: ErrorDisplayProps) {
   if (!error) return null;
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 4 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="cs-error-bar"
-    >
+    <div className="cs-error-bar" role="alert">
       <span className="cs-error-text">{error}</span>
       {onRetry && (
         <button type="button" onClick={onRetry} className="cs-retry-btn" aria-label="Retry">
@@ -435,31 +444,6 @@ export function ErrorDisplay({ error, onRetry }: ErrorDisplayProps) {
           <span>Retry</span>
         </button>
       )}
-    </motion.div>
-  );
-}
-
-// ─── Floating Button ────────────────────────────────────────────────────────
-
-interface FloatingButtonProps {
-  isEmergency: boolean;
-  onClick: () => void;
-}
-
-export function FloatingButton({ isEmergency, onClick }: FloatingButtonProps) {
-  return (
-    <motion.button
-      onClick={onClick}
-      initial={{ opacity: 0, y: 20, scale: 0.9 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      whileHover={{ scale: 1.04, y: -2 }}
-      whileTap={{ scale: 0.96 }}
-      className="cs-fab"
-    >
-      <div className="cs-fab-glow" />
-      <ShieldCheck className="w-5 h-5 relative z-10" />
-      <span className="text-sm font-bold relative z-10">CyberSaathi</span>
-      {isEmergency && <span className="cs-fab-emergency-dot" />}
-    </motion.button>
+    </div>
   );
 }

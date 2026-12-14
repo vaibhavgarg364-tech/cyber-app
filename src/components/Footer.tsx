@@ -1,132 +1,160 @@
-import { motion } from 'framer-motion';
-import { Shield, Globe, AlertCircle } from 'lucide-react';
+import { lazy, Suspense, useId, useRef, useState } from 'react';
+import LoadBoundary from './LoadBoundary';
+import { Shield, Globe, Globe2, AlertCircle, X } from 'lucide-react';
 import { useLang } from '../context/LanguageContext';
-import logo from '/image.png';
 
-export default function Footer() {
+const CyberGlobe = lazy(() => import('./3d/CyberGlobe.jsx'));
+
+function GlobePreview() {
+  const { t } = useLang();
+  const title = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        onClick={() => { setOpen(true); dialog.current?.showModal(); }}
+        className="inline-flex items-center gap-2 text-[#c6d4ee] text-sm hover:underline hover:text-white underline-offset-4"
+      >
+        <Globe2 size={16} />
+        {t('Explore the network globe', 'नेटवर्क ग्लोब देखें')}
+      </button>
+      <dialog ref={dialog} onClose={() => setOpen(false)} aria-labelledby={title}
+        className="bg-white text-veyron-ink w-[min(92vw,800px)] rounded-panel border border-veyron-line backdrop:bg-[#061633]/70">
+        <header className="flex items-center justify-between py-3 px-5 border-b border-veyron-line">
+          <div>
+            <h2 className="font-semibold" id={title}>{t('Network globe', 'नेटवर्क ग्लोब')}</h2>
+            <p className="text-xs text-veyron-secondary mt-1">
+              {t('Illustrative connections · Drag to rotate', 'उदाहरण के लिए कनेक्शन · घुमाने के लिए खींचें')}
+            </p>
+          </div>
+          <button className="p-2" onClick={() => dialog.current?.close()} aria-label={t('Close globe', 'ग्लोब बंद करें')}><X size={20} /></button>
+        </header>
+        <div className="relative h-[min(68dvh,80vw)] overflow-hidden grid place-items-center bg-[#07162c] text-white">
+          {open && (
+            <LoadBoundary fallback={<p className="text-sm p-5">{t('The 3D view is unavailable in this browser.', 'यहाँ 3D दृश्य उपलब्ध नहीं है।')}</p>}>
+              <Suspense fallback={<p role="status">{t('Loading globe…', 'ग्लोब लोड हो रहा है…')}</p>}>
+                <CyberGlobe />
+              </Suspense>
+            </LoadBoundary>
+          )}
+        </div>
+      </dialog>
+    </>
+  );
+}
+
+interface FooterProps {
+  setPage?: (page: string) => void;
+}
+
+export default function Footer({ setPage }: FooterProps) {
   const { t } = useLang();
 
-  const footerSections = [
+  const footerSections: Array<{
+    title: { en: string; hi: string };
+    icon: typeof AlertCircle;
+    items: Array<{ text: { en: string; hi: string }; link?: string; page?: string }>;
+  }> = [
     {
       title: { en: 'Emergency', hi: 'आपातकाल' },
       icon: AlertCircle,
       items: [
-        { text: { en: 'National Cyber Helpline: 1930', hi: 'राष्ट्रीय साइबर: 1930' }, link: 'tel:1930' },
+        { text: { en: 'National Cyber Helpline: 1930', hi: 'राष्ट्रीय साइबर हेल्पलाइन: 1930' }, link: 'tel:1930' },
         { text: { en: 'Cybercrime Portal', hi: 'साइबर क्राइम पोर्टल' }, link: 'https://cybercrime.gov.in' },
-        { text: { en: 'iCall Support: 9152987821', hi: 'iCall: 9152987821' } },
+        { text: { en: 'iCall Support: 9152987821', hi: 'iCall सहायता: 9152987821' }, link: 'tel:9152987821' },
       ],
     },
     {
-      title: { en: 'Tools', hi: 'उपकरण' },
+      title: { en: 'Verification tools', hi: 'जाँच उपकरण' },
       icon: Shield,
       items: [
-        { text: { en: 'Deepfake Detector', hi: 'डीपफेक डिटेक्टर' } },
-        { text: { en: 'Link Scanner', hi: 'लिंक स्कैनर' } },
-        { text: { en: 'App Checker', hi: 'ऐप चेकर' } },
-        { text: { en: 'Email Breach Check', hi: 'ईमेल चेक' } },
+        { text: { en: 'Deepfake detector', hi: 'डीपफेक डिटेक्टर' }, page: 'deepfake' },
+        { text: { en: 'Link scanner', hi: 'लिंक स्कैनर' }, page: 'scanner' },
+        { text: { en: 'QR Shield', hi: 'क्यूआर शील्ड' }, page: 'qrshield' },
+        { text: { en: 'App checker', hi: 'ऐप चेकर' }, page: 'app' },
+        { text: { en: 'Email breach check', hi: 'ईमेल ब्रीच चेक' }, page: 'spam' },
       ],
     },
     {
-      title: { en: 'File Complaint', hi: 'शिकायत दर्ज करें' },
+      title: { en: 'Official reporting', hi: 'आधिकारिक शिकायत' },
       icon: Globe,
       items: [
         { text: { en: 'Cybercrime.gov.in', hi: 'Cybercrime.gov.in' }, link: 'https://cybercrime.gov.in' },
-        { text: { en: 'RBI Complaints', hi: 'RBI शिकायत' }, link: 'https://cms.rbi.org.in' },
+        { text: { en: 'RBI Complaint Portal', hi: 'RBI शिकायत पोर्टल' }, link: 'https://cms.rbi.org.in' },
         { text: { en: 'Consumer Helpline', hi: 'उपभोक्ता हेल्पलाइन' }, link: 'https://consumerhelpline.gov.in' },
       ],
     },
   ];
 
   return (
-    <motion.footer
-      initial={{ opacity: 0, y: 20 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true }}
-      className="bg-gradient-to-b from-veyron-navy to-veyron-teal border-t border-cyan-500/20 mt-16 relative overflow-hidden"
-    >
-      {/* Background decoration */}
-      <div className="absolute inset-0 pointer-events-none opacity-20">
-        <div className="absolute bottom-0 left-1/4 w-96 h-96 bg-cyan-500/10 rounded-full blur-3xl" />
-      </div>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 relative z-10">
-        {/* Brand Section */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          className="mb-12 pb-8 border-b border-cyan-500/10"
-        >
-          <div className="flex items-center gap-3 mb-4">
-            <img src={logo} alt="Veyron" className="h-12 w-12 object-contain drop-shadow-[0_0_8px_rgba(0,224,255,0.6)]" />
-            <span className="font-grotesk font-bold text-2xl text-white tracking-wider">VEYRON</span>
+    <footer className="bg-[#0c2144] text-white relative">
+      <div className="v-frame pt-10 pb-8 lg:pt-12">
+        <div className="grid gap-8 lg:grid-cols-[1fr_2fr] pb-8 border-b border-white/15">
+          {/* Brand summary */}
+          <div>
+            <div className="flex items-center gap-2.5 mb-3">
+              <img src="/veyron-shield.png" alt="" width="37" height="44" />
+              <span className="font-display font-bold text-2xl text-white tracking-tight">Veyron</span>
+            </div>
+            <p className="text-[#c6d4ee] text-sm leading-relaxed max-w-[20rem]">
+              {t(
+                'Check for scams, protect your accounts and get help reporting cybercrime in India.',
+                'भारतीय नागरिकों के लिए व्यावहारिक साइबर सुरक्षा उपकरण, धोखाधड़ी जाँच और घटना सहायता।'
+              )}
+            </p>
           </div>
-          <p className="text-cyan-300 text-sm leading-relaxed max-w-2xl">
-            {t(
-              "India's One-Stop Cyber Safety Platform. Detect threats, calm panic, guide victims, and protect communities.",
-              "भारत का वन-स्टॉप साइबर सेफ्टी प्लेटफॉर्म। खतरों का पता लगाएं, घबराहट शांत करें, पीड़ितों को गाइड करें।"
-            )}
-          </p>
-        </motion.div>
 
-        {/* Footer Grid */}
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-8 mb-12">
-          {footerSections.map((section, idx) => (
-            <motion.div
-              key={idx}
-              initial={{ opacity: 0, y: 10 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ delay: idx * 0.1 }}
-            >
-              <div className="flex items-center gap-2 mb-4">
-                <div className="w-8 h-8 rounded-lg bg-cyan-500/20 border border-cyan-500/40 flex items-center justify-center">
-                  <section.icon className="w-4 h-4 text-cyan-400" />
+          {/* Columns */}
+          <div className="grid min-[360px]:grid-cols-2 sm:grid-cols-3 gap-6">
+            {footerSections.map((section, idx) => (
+              <div key={idx}>
+                <div className="flex items-center gap-2 mb-3">
+                  <section.icon className="w-4 h-4 text-[#aebfde]" strokeWidth={1.75} />
+                  <h4 className="text-white font-medium text-sm">
+                    {t(section.title.en, section.title.hi)}
+                  </h4>
                 </div>
-                <h4 className="text-cyan-300 font-grotesk font-semibold text-sm uppercase tracking-wider">
-                  {t(section.title.en, section.title.hi)}
-                </h4>
+                <ul className="space-y-2">
+                  {section.items.map((item, i) => (
+                    <li key={i}>
+                      {item.link ? (
+                        <a
+                          href={item.link}
+                          target={item.link.startsWith('http') ? '_blank' : undefined}
+                          rel={item.link.startsWith('http') ? 'noopener noreferrer' : undefined}
+                          className="text-[#c6d4ee] hover:text-white text-sm transition-colors"
+                        >
+                          {t(item.text.en, item.text.hi)}
+                        </a>
+                      ) : item.page && setPage ? (
+                        <button
+                          type="button"
+                          onClick={() => setPage(item.page!)}
+                          className="text-[#c6d4ee] hover:text-white text-sm text-left transition-colors"
+                        >
+                          {t(item.text.en, item.text.hi)}
+                        </button>
+                      ) : (
+                        <span className="text-[#c6d4ee] text-sm">
+                          {t(item.text.en, item.text.hi)}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
               </div>
-              <ul className="space-y-2">
-                {section.items.map((item, i) => (
-                  <li key={i}>
-                    {item.link ? (
-                      <a
-                        href={item.link}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-slate-400 hover:text-cyan-300 text-sm transition-colors"
-                      >
-                        {t(item.text.en, item.text.hi)}
-                      </a>
-                    ) : (
-                      <span className="text-slate-400 text-sm">
-                        {t(item.text.en, item.text.hi)}
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </motion.div>
-          ))}
-        </div>
-
-        {/* Bottom Bar */}
-        <div className="border-t border-cyan-500/10 pt-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p className="text-slate-500 text-xs">
-            {t('© 2026 Veyron. Your Safety. Our Priority.', '© 2026 Veyron. आपकी सुरक्षा, हमारी जिम्मेदारी।')}
-          </p>
-          <div className="flex items-center gap-4 text-xs">
-            <span className="text-slate-600 flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-cyan-500 animate-pulse" />
-              {t('Always Active', 'हमेशा सक्रिय')}
-            </span>
-            <span className="text-slate-600">
-              {t('Built for Bharat. Powered by AI.', 'भारत के लिए बनाया। AI से संचालित।')}
-            </span>
+            ))}
           </div>
         </div>
+
+        <div className="pt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-[#aebfde] text-xs">
+            {t('© 2026 Veyron. Free citizen cyber safety platform.', '© 2026 Veyron. निःशुल्क नागरिक साइबर सुरक्षा मंच।')}
+          </p>
+          <GlobePreview />
+        </div>
       </div>
-    </motion.footer>
+    </footer>
   );
 }

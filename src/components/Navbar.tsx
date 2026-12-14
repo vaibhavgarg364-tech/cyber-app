@@ -1,164 +1,132 @@
-import { useState } from 'react';
-import { Menu, X, Shield, Sparkles } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronDown, Languages, Menu, MessageCircle, Siren, X } from 'lucide-react';
 import { useLang } from '../context/LanguageContext';
-import logo from '/image.png';
+import { complaints, learn, tools } from '../lib/navigation';
 
 interface NavbarProps {
+  onOpenChat: () => void;
   currentPage: string;
   setPage: (page: string) => void;
 }
 
-const navItems = [
-  { key: 'home', en: 'Dashboard', hi: 'डैशबोर्ड' },
-  { key: 'deepfake', en: 'Deepfake', hi: 'डीपफेक' },
-  { key: 'scanner', en: 'Scanner', hi: 'स्कैनर' },
-  { key: 'qrshield', en: 'QR Shield', hi: 'क्यूआर शील्ड' },
-  { key: 'spam', en: 'Email', hi: 'ईमेल' },
-  { key: 'app', en: 'Apps', hi: 'ऐप्स' },
-  { key: 'rootcause', en: 'Analysis', hi: 'विश्लेषण' },
-  { key: 'complaints', en: 'Complaints', hi: 'शिकायतें' },
-  { key: 'awareness', en: 'Learn', hi: 'शिक्षा' },
-];
+const dashboard = { key: 'home', en: 'Dashboard', hi: 'डैशबोर्ड' };
+const more = [complaints, learn, { key: 'pro', en: 'Veyron Pro', hi: 'वेरॉन प्रो' }];
 
-export default function Navbar({ currentPage, setPage }: NavbarProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const { lang, toggleLang } = useLang();
+export default function Navbar({ currentPage, setPage, onOpenChat }: NavbarProps) {
+  const [menu, setMenu] = useState<'mobile' | 'tools' | null>(null);
+  const { lang, toggleLang, t } = useLang();
+  const nav = useRef<HTMLElement>(null);
+  const mobileButton = useRef<HTMLButtonElement>(null);
+  const toolsButton = useRef<HTMLButtonElement>(null);
+  const activeTool = tools.find(tool => tool.key === currentPage);
+
+  useEffect(() => setMenu(null), [currentPage]);
+
+  useEffect(() => {
+    if (!menu) return;
+    const dismiss = (event: Event) => {
+      if (!nav.current?.contains(event.target as Node)) setMenu(null);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      (menu === 'tools' ? toolsButton : mobileButton).current?.focus();
+      setMenu(null);
+    };
+    const close = () => setMenu(null);
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    desktop.addEventListener('change', close);
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    document.addEventListener('keydown', escape);
+    return () => {
+      desktop.removeEventListener('change', close);
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [menu]);
+
+  function go(key: string) {
+    setMenu(null);
+    setPage(key);
+  }
+
+  const chatButton = (mobile = false) => (
+    <button onClick={() => { setMenu(null); onOpenChat(); }}
+      aria-label={t('Open CyberSaathi assistant', 'CyberSaathi खोलें')}
+      className={mobile ? 'nav-row min-[440px]:hidden' : 'hidden min-[440px]:inline-flex items-center gap-2 h-10 px-2 text-sm font-medium hover:text-veyron-brand'}>
+      <MessageCircle size={18} className="text-veyron-brand" />
+      <span className={mobile ? '' : 'hidden xl:inline'}>CyberSaathi</span>
+    </button>
+  );
+
+  const navButton = (item: typeof dashboard, mobile = false) => (
+    <button
+      key={item.key}
+      onClick={() => go(item.key)}
+      className={mobile ? 'nav-row' : 'nav-link'}
+      aria-current={currentPage === item.key ? 'page' : undefined}
+    >
+      {t(item.en, item.hi)}
+    </button>
+  );
+
+  const toolLinks = tools.map(({ key, icon: Icon, en, hi }) => (
+    <button key={key} onClick={() => go(key)} className="nav-row" aria-current={currentPage === key ? 'page' : undefined}>
+      <Icon size={17} className="text-veyron-brand" aria-hidden="true" />
+      {t(en, hi)}
+    </button>
+  ));
 
   return (
-    <motion.nav
-      initial={{ y: -100, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
-      transition={{ duration: 0.6 }}
-      className="fixed top-0 left-0 right-0 z-50 glass-dark border-b cyber-border backdrop-blur-xl"
-    >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
-          {/* Logo */}
-          <motion.button
-            whileHover={{ scale: 1.05 }}
-            onClick={() => setPage('home')}
-            className="flex items-center gap-3 flex-shrink-0 group"
-          >
-            <div className="relative">
-              <img src={logo} alt="Veyron" className="h-10 w-10 object-contain group-hover:drop-shadow-[0_0_8px_rgba(0,224,255,0.6)]" />
+    <nav ref={nav} aria-label={t('Main navigation', 'मुख्य मेनू')} className="fixed inset-x-0 top-0 z-50 bg-white border-b border-veyron-line">
+      <div className="v-frame flex items-center h-16 lg:h-[74px] gap-2">
+        <button onClick={() => go('home')} className="inline-flex items-center gap-1.5 sm:gap-2 mr-auto lg:mr-10 xl:mr-14">
+          <img src="/veyron-shield.png" alt="" width="37" height="44" className="w-6 min-[360px]:w-7 sm:w-[37px]" />
+          <span className="text-xl min-[360px]:text-[22px] sm:text-[26px] font-[730] tracking-[-.05em]">Veyron</span>
+        </button>
+        <div className="hidden lg:flex h-full gap-6 xl:gap-8 mr-auto">
+          {navButton(dashboard)}
+          <div className="relative" onBlur={e => {
+            if (!e.currentTarget.contains(e.relatedTarget)) setMenu(null);
+          }}>
+            <button ref={toolsButton} className="nav-link" data-active={!!activeTool}
+              aria-expanded={menu === 'tools'} aria-controls="tool-menu"
+              onClick={() => setMenu(menu === 'tools' ? null : 'tools')}>
+              {t('Tools', 'उपकरण')}
+              <ChevronDown size={15} className={menu === 'tools' ? 'rotate-180' : ''} />
+            </button>
+            <div id="tool-menu" hidden={menu !== 'tools'} className="absolute top-[calc(100%+8px)] -left-4 w-60 rounded-card border border-veyron-line bg-veyron-surface p-2 shadow-[0_12px_32px_-8px_#0d285333]">
+              {toolLinks}
             </div>
-            <span className="font-grotesk font-bold text-xl text-white tracking-wider hidden sm:block group-hover:text-cyan-300 transition-colors">
-              VEYRON
-            </span>
-          </motion.button>
-
-          {/* Desktop Nav */}
-          <div className="hidden lg:flex items-center gap-1">
-            {navItems.map((item) => (
-              <motion.button
-                key={item.key}
-                onClick={() => setPage(item.key)}
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                className={`px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 ${
-                  currentPage === item.key
-                    ? 'bg-gradient-to-r from-cyan-500/30 to-blue-600/30 text-cyan-300 border border-cyan-500/50 shadow-glow-sm'
-                    : 'text-slate-400 hover:text-cyan-300 hover:bg-white/5'
-                }`}
-              >
-                {lang === 'en' ? item.en : item.hi}
-              </motion.button>
-            ))}
           </div>
-
-          {/* Right side */}
-          <div className="flex items-center gap-2 sm:gap-3">
-            {/* Veyron Pro Link */}
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={() => setPage('pro')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold tracking-wider uppercase transition-all duration-200 ${
-                currentPage === 'pro'
-                  ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white border border-purple-400 shadow-[0_0_15px_rgba(168,85,247,0.4)]'
-                  : 'bg-purple-500/10 text-purple-300 border border-purple-500/30 hover:bg-purple-500/20 hover:border-purple-500/50'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5 text-purple-400 animate-pulse" />
-              <span>PRO</span>
-            </motion.button>
-
-            {/* Language Toggle */}
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={toggleLang}
-              className="flex items-center gap-2 px-3 py-2 rounded-lg border border-cyan-500/30 text-cyan-400 text-sm font-medium hover:bg-cyan-500/10 hover:border-cyan-500/50 transition-all"
-            >
-              <Shield className="w-3.5 h-3.5" />
-              <span className="hidden sm:block">{lang === 'en' ? 'हिंदी' : 'EN'}</span>
-            </motion.button>
-
-            {/* Mobile menu toggle */}
-            <motion.button
-              whileHover={{ scale: 1.1 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={() => setMenuOpen(!menuOpen)}
-              className="lg:hidden p-2 text-slate-400 hover:text-cyan-300"
-            >
-              {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-            </motion.button>
-          </div>
+          {more.map(item => navButton(item))}
         </div>
+        {chatButton()}
+        <span className="hidden xl:block h-5 border-l border-veyron-line" />
+        <button onClick={toggleLang} lang={lang === 'en' ? 'hi' : 'en'}
+          aria-label={lang === 'en' ? 'Switch language to Hindi' : 'Switch language to English'}
+          className="inline-flex items-center gap-1.5 px-1 sm:px-3 h-10 text-sm font-medium text-veyron-secondary hover:text-veyron-brand">
+          <Languages size={18} className="hidden min-[380px]:block" />
+          {lang === 'en' ? 'हिंदी' : 'EN'}
+        </button>
+        <button onClick={() => go('emergency')} className="flex items-center gap-2 rounded-control border border-red-200 text-red-700 bg-red-50 hover:bg-red-100 px-2.5 sm:px-4 h-10 text-xs sm:text-sm font-semibold">
+          <Siren size={16} className="hidden min-[360px]:block" />
+          {t('Emergency', 'आपातकाल')}
+        </button>
+        <button ref={mobileButton} className="flex lg:hidden items-center justify-center w-9 h-10"
+          onClick={() => setMenu(menu === 'mobile' ? null : 'mobile')}
+          aria-label={menu === 'mobile' ? t('Close menu', 'मेनू बंद करें') : t('Open menu', 'मेनू खोलें')}
+          aria-expanded={menu === 'mobile'} aria-controls="mobile-menu">
+          {menu === 'mobile' ? <X size={21} /> : <Menu size={21} />}
+        </button>
       </div>
-
-      {/* Mobile Menu */}
-      <AnimatePresence>
-        {menuOpen && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.3 }}
-            className="lg:hidden bg-veyron-navy/95 backdrop-blur-xl border-t cyber-border overflow-hidden"
-          >
-            <div className="px-4 py-4 space-y-2 max-h-96 overflow-y-auto">
-              <motion.button
-                onClick={() => {
-                  setPage('pro');
-                  setMenuOpen(false);
-                }}
-                className={`w-full flex items-center justify-between px-4 py-3 rounded-lg text-sm font-bold tracking-wider uppercase transition-all ${
-                  currentPage === 'pro'
-                    ? 'bg-purple-600 text-white'
-                    : 'bg-purple-500/10 text-purple-300 border border-purple-500/30'
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-purple-400" />
-                  VEYRON PRO PREVIEW
-                </span>
-                <span className="text-[10px] bg-purple-500/30 px-2 py-0.5 rounded text-purple-200">ENTERPRISE</span>
-              </motion.button>
-              {navItems.map((item, idx) => (
-                <motion.button
-                  key={item.key}
-                  initial={{ opacity: 0, x: -20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: idx * 0.05 }}
-                  onClick={() => {
-                    setPage(item.key);
-                    setMenuOpen(false);
-                  }}
-                  className={`w-full text-left px-4 py-3 rounded-lg text-sm font-medium transition-all ${
-                    currentPage === item.key
-                      ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
-                      : 'text-slate-400 hover:text-cyan-300 hover:bg-white/5'
-                  }`}
-                >
-                  {lang === 'en' ? item.en : item.hi}
-                </motion.button>
-              ))}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </motion.nav>
+      <div hidden={menu !== 'mobile'} id="mobile-menu" className="lg:hidden p-3 bg-veyron-surface border-t border-veyron-line max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain shadow-[0_12px_32px_-8px_#0d285333]">
+        {navButton(dashboard, true)}
+        <div className="my-1 py-1 border-y border-veyron-line">{toolLinks}</div>
+        {chatButton(true)}
+        {more.map(item => navButton(item, true))}
+      </div>
+    </nav>
   );
 }

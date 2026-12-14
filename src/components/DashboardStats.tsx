@@ -1,154 +1,103 @@
 import { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
-import { Activity, AlertTriangle, CheckCircle, ShieldAlert, Target } from 'lucide-react';
-import { getUserActivity, UserActivity } from '../lib/userStats';
+import { ChevronDown, History, Trash2 } from 'lucide-react';
+import { clearUserActivity, formatActivityPresentation, formatActivityTime, getUserActivity } from '../lib/userStats';
 import { useLang } from '../context/LanguageContext';
-import { GlassmorphicPanel } from './premium/PremiumUI';
 
 export default function DashboardStats() {
-  const { t } = useLang();
-  const [stats, setStats] = useState({
-    safetyScore: 100,
-    completedChecks: 0,
-    suspiciousChecks: 0,
-    dangerousChecks: 0,
-    recent: [] as UserActivity[]
-  });
+  const { lang, t } = useLang();
+  const [stats, setStats] = useState(getUserActivity);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const [error, setError] = useState(false);
 
   useEffect(() => {
-    setStats(getUserActivity());
-    
-    // Listen for custom event to refresh stats if needed
-    const handleRefresh = () => setStats(getUserActivity());
-    window.addEventListener('veyron-activity-updated', handleRefresh);
-    return () => window.removeEventListener('veyron-activity-updated', handleRefresh);
+    const refresh = () => {
+      setStats(getUserActivity());
+      setConfirm(false);
+      setError(false);
+    };
+    window.addEventListener('veyron-activity-updated', refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener('veyron-activity-updated', refresh);
+      window.removeEventListener('storage', refresh);
+    };
   }, []);
 
-  if (stats.completedChecks === 0) {
-    return (
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="mt-16 text-center"
-      >
-        <p className="text-slate-500 font-mono text-sm">
-          {t('No recent scan activity. Run a scan to build your threat profile.', 'कोई हालिया स्कैन गतिविधि नहीं। अपनी खतरे की प्रोफ़ाइल बनाने के लिए एक स्कैन चलाएं।')}
-        </p>
-      </motion.div>
-    );
-  }
-
-  const scoreColor = 
-    stats.safetyScore >= 90 ? 'text-green-400' :
-    stats.safetyScore >= 70 ? 'text-yellow-400' : 'text-red-400';
-    
-  const scoreRingColor = 
-    stats.safetyScore >= 90 ? 'stroke-green-400' :
-    stats.safetyScore >= 70 ? 'stroke-yellow-400' : 'stroke-red-400';
+  const { completedChecks, suspiciousChecks, dangerousChecks } = stats;
+  const levels = {
+    dangerous: { label: t('High risk', 'गंभीर'), color: 'text-red-700', count: dangerousChecks },
+    suspicious: { label: t('Caution', 'सावधानी'), color: 'text-amber-800', count: suspiciousChecks },
+    safe: { label: t('Low risk', 'कम जोखिम'), color: 'text-emerald-700', count: completedChecks - suspiciousChecks - dangerousChecks },
+  };
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: 0.4, duration: 0.6 }}
-      className="mt-16 grid lg:grid-cols-3 gap-6"
-    >
-      {/* Safety Score Card */}
-      <GlassmorphicPanel hover={false} className="relative overflow-hidden lg:col-span-1 flex flex-col justify-center">
-        <div className="absolute top-0 right-0 p-4 opacity-10">
-          <Target className="w-24 h-24" />
+    <section>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
+        <h2 className="section-title">
+          {completedChecks ? t('Recent browser scan activity', 'हालिया ब्राउज़र स्कैन गतिविधि') : t('Local scan activity', 'स्थानीय स्कैन गतिविधि')}
+        </h2>
+        {completedChecks > 0 && (
+          <button className="inline-flex items-center gap-2 text-xs text-veyron-secondary hover:text-red-700" onClick={() => setConfirm(true)}>
+            <Trash2 size={14} /> {t('Clear history', 'इतिहास मिटाएँ')}
+          </button>
+        )}
+      </div>
+      {!completedChecks ? (
+        <div className="v-surface min-h-40 lg:min-h-[197px] flex flex-col items-center justify-center p-5 text-center">
+          <History size={30} strokeWidth={1.5} className="text-veyron-brand mb-3" />
+          <p className="font-medium text-[15px]">{t('No checks recorded in this browser yet.', 'इस ब्राउज़र में अभी तक कोई जाँच दर्ज नहीं है।')}</p>
+          <p className="text-sm text-veyron-secondary mt-1.5">{t('Your recent scan results will appear here.', 'हाल की जाँच के नतीजे यहाँ दिखेंगे।')}</p>
         </div>
-        <h3 className="text-slate-400 font-semibold text-sm tracking-wider uppercase mb-6">
-          {t('Your Safety Score', 'आपका सुरक्षा स्कोर')}
-        </h3>
-        
-        <div className="flex items-center gap-6 relative z-10">
-          <div className="relative w-24 h-24 flex-shrink-0">
-            <svg viewBox="0 0 36 36" className="w-full h-full transform -rotate-90">
-              <path
-                className="stroke-slate-800"
-                strokeWidth="3"
-                fill="none"
-                d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-              />
-              <path
-                className={`${scoreRingColor} transition-all duration-1000 ease-out`}
-                strokeWidth="3"
-                strokeDasharray={`${stats.safetyScore}, 100`}
-                fill="none"
-                d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-              />
-            </svg>
-            <div className="absolute inset-0 flex items-center justify-center">
-              <span className={`text-2xl font-bold font-mono ${scoreColor}`}>
-                {stats.safetyScore}
-              </span>
+      ) : (
+        <div className="v-surface px-4 sm:px-5">
+          {confirm && (
+            <div className="flex flex-wrap items-center gap-3 py-4 border-b border-veyron-line text-sm">
+              <p className="mr-auto">{t('Delete all saved checks from this browser?', 'इस ब्राउज़र की सभी जाँच मिटाएँ?')}</p>
+              <button className="p-1" onClick={() => setConfirm(false)}>{t('Cancel', 'रद्द करें')}</button>
+              <button className="py-1 px-2.5 rounded-md bg-red-50 text-red-700" onClick={() => setError(!clearUserActivity())}>{t('Delete all', 'सभी मिटाएँ')}</button>
+              {error && <p role="alert" className="text-red-700">{t('Unable to clear browser history.', 'ब्राउज़र का इतिहास मिटाया नहीं जा सका।')}</p>}
             </div>
-          </div>
-          
-          <div>
-            <p className="text-sm text-slate-300 mb-1">
-              {stats.safetyScore >= 90 ? t('System secure', 'सिस्टम सुरक्षित है') :
-               stats.safetyScore >= 70 ? t('Elevated risk', 'उच्च जोखिम') : t('Critical threats detected', 'गंभीर खतरे पाए गए')}
-            </p>
-            <p className="text-xs text-slate-500 font-mono">
-              {stats.completedChecks} {t('scans completed', 'स्कैन पूरे हुए')}
-            </p>
-          </div>
-        </div>
-      </GlassmorphicPanel>
-
-      {/* Threat Distribution */}
-      <GlassmorphicPanel hover={false} className="lg:col-span-2">
-        <div className="flex items-center gap-2 mb-6">
-          <Activity className="w-4 h-4 text-cyan-400" />
-          <h3 className="text-slate-400 font-semibold text-sm tracking-wider uppercase">
-            {t('Recent Threat Activity', 'हाल की गतिविधि')}
-          </h3>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-          {/* Metrics */}
-          <div className="flex gap-4">
-            <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-4 flex-1">
-              <ShieldAlert className="w-5 h-5 text-red-400 mb-2" />
-              <p className="text-2xl font-mono font-bold text-red-400">{stats.dangerousChecks}</p>
-              <p className="text-xs text-slate-500 uppercase tracking-wider">{t('Critical', 'गंभीर')}</p>
-            </div>
-            <div className="bg-yellow-500/10 border border-yellow-500/20 rounded-xl p-4 flex-1">
-              <AlertTriangle className="w-5 h-5 text-yellow-400 mb-2" />
-              <p className="text-2xl font-mono font-bold text-yellow-400">{stats.suspiciousChecks}</p>
-              <p className="text-xs text-slate-500 uppercase tracking-wider">{t('Suspicious', 'संदिग्ध')}</p>
-            </div>
-            <div className="bg-green-500/10 border border-green-500/20 rounded-xl p-4 flex-1">
-              <CheckCircle className="w-5 h-5 text-green-400 mb-2" />
-              <p className="text-2xl font-mono font-bold text-green-400">
-                {stats.completedChecks - stats.dangerousChecks - stats.suspiciousChecks}
-              </p>
-              <p className="text-xs text-slate-500 uppercase tracking-wider">{t('Safe', 'सुरक्षित')}</p>
-            </div>
-          </div>
-
-          {/* Recent List */}
-          <div className="space-y-2">
-            {stats.recent.slice(0, 3).map((activity) => (
-              <div key={activity.id} className="flex items-center gap-3 bg-slate-800/50 rounded-lg p-2.5 border border-slate-700/50">
-                <div className={`w-2 h-2 rounded-full ${
-                  activity.verdict === 'dangerous' ? 'bg-red-400 shadow-[0_0_8px_rgba(248,113,113,0.8)]' :
-                  activity.verdict === 'suspicious' ? 'bg-yellow-400 shadow-[0_0_8px_rgba(250,204,21,0.8)]' :
-                  'bg-green-400'
-                }`} />
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs text-slate-300 truncate">{activity.summary}</p>
-                  <p className="text-[10px] text-slate-500 font-mono">
-                    {new Date(activity.timestamp).toLocaleTimeString()} • {activity.tool.toUpperCase()}
-                  </p>
-                </div>
-              </div>
+          )}
+          <div data-testid="stats-grid" className="flex flex-wrap items-center gap-x-4 gap-y-2 py-4 text-xs tabular-nums border-b border-veyron-line">
+            <span className="text-veyron-secondary mr-auto">{completedChecks} {t('recorded locally', 'स्थानीय रूप से दर्ज')}</span>
+            {Object.values(levels).map(({ label, color, count }) => (
+              <span key={label} className={color}>{count} {label}</span>
             ))}
           </div>
+          <div data-testid="activity-list" className="divide-y divide-veyron-line">
+            {stats.recent.slice(0, 3).map(activity => {
+              const { headline, technicalDetail, toolLabel } = formatActivityPresentation(activity, lang);
+              const time = formatActivityTime(activity.timestamp, lang);
+              const isExpanded = expanded === activity.id;
+              const level = levels[activity.verdict];
+              return (
+                <div key={activity.id} className="py-3">
+                  <div className="flex items-baseline gap-2 justify-between">
+                    <span data-testid="activity-meta" className="text-xs text-veyron-secondary tabular-nums">
+                      {toolLabel}{time && ' · ' + time}
+                    </span>
+                    <span className={`text-xs shrink-0 ${level.color}`}>{level.label}</span>
+                  </div>
+                  <p className="mt-1 text-sm [overflow-wrap:anywhere]">{headline}</p>
+                  {technicalDetail && (
+                    <>
+                      <button data-testid="activity-details-toggle" aria-expanded={isExpanded}
+                        aria-controls={'detail-' + activity.id} onClick={() => setExpanded(isExpanded ? null : activity.id)}
+                        className="inline-flex items-center gap-1 text-xs text-veyron-brand py-1">
+                        {isExpanded ? t('Hide technical details', 'तकनीकी विवरण छिपाएँ') : t('Technical details', 'तकनीकी विवरण')}
+                        <ChevronDown size={14} className={isExpanded ? 'rotate-180' : ''} />
+                      </button>
+                      {isExpanded && <p id={'detail-' + activity.id} data-testid="activity-technical-detail"
+                        className="font-mono text-xs text-veyron-secondary [overflow-wrap:anywhere]">{technicalDetail}</p>}
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
-      </GlassmorphicPanel>
-    </motion.div>
+      )}
+    </section>
   );
 }

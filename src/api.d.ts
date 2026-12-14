@@ -1,9 +1,39 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- api.js returns dynamic backend JSON */
+export type IncidentStage =
+  | 'PREVENTION'
+  | 'POTENTIAL_EXPOSURE'
+  | 'COMPROMISE'
+  | 'CONFIRMED_INCIDENT'
+  | 'UNCLEAR';
+
+export interface ChatActionItem {
+  type: 'navigate' | 'call' | 'link' | string;
+  target: string;
+  label: string;
+  featureId?: string;
+  category?: 'veyron_tool' | 'official_helpline' | 'official_portal' | 'official_support' | string;
+}
+
+export interface ChatApiResponse {
+  response: string;
+  emotion?: 'calm' | 'panic' | 'crisis' | 'normal';
+  suggestedAction?: string;
+  englishSummary?: string;
+  hindiSummary?: string;
+  quickActions?: ChatActionItem[];
+  recommendedActions?: ChatActionItem[];
+  incidentStage?: IncidentStage;
+  incidentType?: string | null;
+  urgencyLevel?: string | null;
+  isEmergency?: boolean;
+  fallbackType?: string | null;
+}
+
 export function chatWithSaathi(
   message: string,
   history?: Array<{ role: string; content: string }>,
   language?: string,
-): Promise<any>;
+): Promise<ChatApiResponse>;
 
 export function checkEmail(email: string): Promise<any>;
 

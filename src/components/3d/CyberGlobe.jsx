@@ -263,6 +263,27 @@ const ARC_POOL = [
   },
 ];
 
+// Illustrative routes used in the dashboard preview. Coordinates are start/end latitudes and longitudes.
+const HERO_ROUTES = [
+  [19, 73, -1, 36], [20, 79, 1, 104], [28, 77, 36, 140],
+  [-33, 151, 20, 79], [25, 55, -26, 28], [1, 104, -34, 18],
+  [13, 80, 30, 31], [1, 104, 39, 116], [35, 104, 54, -7],
+  [35, 140, -33, 151], [18, 73, 6, -4], [12, 77, 23, -30],
+  [15, 100, -9, 178], [51, 0, -15, 39], [19, 73, 34, 179],
+  [21, 78, 42, -12], [22, 32, -17, -23], [6, 121, 33, 169],
+  // Keep connections visible when the Americas and the Pacific rotate into view.
+  [37, -122, 41, -74], [41, -74, -23, -46], [19, -99, -12, -77],
+  [34, -118, 21, -158], [49, -123, 35, 140], [-33, -71, -37, 175],
+  [21, -158, -17, -149], [-34, -58, -12, -77], [4, -74, 26, -80],
+];
+const HERO_ARCS = [
+  ...ARC_POOL.slice(1),
+  ...HERO_ROUTES.map(([startLat, startLng, endLat, endLng], index) => ({
+    startLat, startLng, endLat, endLng, dashPhase: index * 0.15,
+  })),
+];
+const HERO_COLORS = ['#25e2ff', '#157afa', '#4cc9ff'];
+
 function findGlobeSurfaceMesh(scene) {
   let found = null;
   scene.traverse((obj) => {
@@ -330,21 +351,32 @@ function styleGraticules(scene) {
   });
 }
 
-export default function CyberGlobe() {
+export default function CyberGlobe({ hero = false, label = '' }) {
   const containerRef = useRef(null);
   const globeRef = useRef(null);
-  const controlsReadyRef = useRef(false);
+  const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const nightTexRef = useRef(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const [globeImageUrl, setGlobeImageUrl] = useState(TEX_EARTH_COLOR);
+  const [ready, setReady] = useState(false);
+  const [paused, setPaused] = useState(false);
+  // The dashboard globe has its own pause control (Space).
+  const motionStopped = paused || (!hero && reducedMotion);
   const [activeArcKeys, setActiveArcKeys] = useState(() => [0, 1, 2, 3, 4]);
 
   const activeArcs = useMemo(
-    () => activeArcKeys.map((k) => ARC_POOL[k]).filter(Boolean),
-    [activeArcKeys]
+    () => hero ? HERO_ARCS : activeArcKeys.map((k) => ARC_POOL[k]).filter(Boolean),
+    [hero, activeArcKeys]
   );
 
   useEffect(() => {
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReducedMotion(preference.matches);
+    preference.addEventListener('change', update);
+    return () => preference.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (hero || reducedMotion) return;
     const rotate = () => {
       setActiveArcKeys((prev) => {
         const rand = mulberry32(Date.now() % 100000 + prev.reduce((a, b) => a + b, 0));
@@ -360,7 +392,7 @@ export default function CyberGlobe() {
     };
     const id = window.setInterval(rotate, 10000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [hero, reducedMotion]);
 
   const syncEarthMesh = useCallback((globe) => {
     if (!globe?.scene || !globe.getGlobeRadius) return false;
@@ -412,13 +444,13 @@ export default function CyberGlobe() {
       const renderer = globe.renderer();
       renderer.setClearColor(0x000000, 0);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.05;
+      renderer.toneMappingExposure = hero ? 1.34 : 1.05;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
 
       const scene = globe.scene();
       scene.fog = null;
 
-      const ambient = new THREE.AmbientLight(0xffffff, 0.38);
+      const ambient = new THREE.AmbientLight(0xffffff, hero ? 1.05 : 0.38);
       const key = new THREE.DirectionalLight(0xffffff, 1.05);
       key.position.set(6, 4, 10);
       const fill = new THREE.DirectionalLight(0xb8dcff, 0.45);
@@ -427,86 +459,66 @@ export default function CyberGlobe() {
       rim.position.set(-4, 8, -10);
       globe.lights([ambient, key, fill, rim]);
 
-      const prefersReduced =
-        typeof window !== 'undefined' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-      const targetRotateSpeed = prefersReduced ? 0.35 : 0.85;
-
       if (globe.controls) {
         const controls = globe.controls();
         if (controls) {
-          controls.autoRotate = true;
-          controls.autoRotateSpeed = targetRotateSpeed;
+          controls.autoRotateSpeed = hero ? 1.1 : 0.85;
           controls.enableDamping = true;
           controls.dampingFactor = 0.082;
           controls.enablePan = false;
           controls.enableZoom = false;
-          controls.rotateSpeed = 0.32;
+          controls.rotateSpeed = hero ? 0.65 : 0.32;
           controls.minPolarAngle = Math.PI * 0.22;
           controls.maxPolarAngle = Math.PI * 0.78;
           controls.update?.();
-          controlsReadyRef.current = true;
         }
       }
 
-      globe.pointOfView({ lat: 14, lng: -18, altitude: 1.56 }, 900);
-
-      // Re-assert auto-rotation after pointOfView tween completes
-      window.setTimeout(() => {
-        const c = globe.controls?.();
-        if (c) {
-          c.autoRotate = true;
-          c.autoRotateSpeed = targetRotateSpeed;
-          c.update?.();
-        }
-      }, 1050);
-
+      if (hero) globe.pointOfView({ lat: 16, lng: 88, altitude: 2.28 }, 0);
+      else globe.pointOfView({ lat: 18, lng: 74, altitude: 1.75 }, reducedMotion ? 0 : 750);
       syncEarthMesh(globe);
     },
-    [syncEarthMesh]
+    [syncEarthMesh, reducedMotion, hero]
   );
 
   useEffect(() => {
-    const handleVisibility = () => {
-      const globe = globeRef.current;
-      if (!globe?.controls) return;
-      const controls = globe.controls();
-      if (!controls) return;
-      if (document.hidden) {
-        controls.autoRotate = false;
-      } else {
-        const prefersReduced =
-          typeof window !== 'undefined' &&
-          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        controls.autoRotate = true;
-        controls.autoRotateSpeed = prefersReduced ? 0.35 : 0.85;
-        controls.update?.();
-      }
+    const globe = globeRef.current;
+    if (!ready || !globe) return;
+    let visible = true;
+    const sync = () => {
+      const running = visible && !document.hidden;
+      globe.controls().autoRotate = running && !motionStopped;
+      if (running) globe.resumeAnimation();
+      else globe.pauseAnimation();
     };
-
-    document.addEventListener('visibilitychange', handleVisibility);
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      sync();
+    });
+    observer.observe(containerRef.current);
+    document.addEventListener('visibilitychange', sync);
+    sync();
     return () => {
-      document.removeEventListener('visibilitychange', handleVisibility);
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', sync);
     };
-  }, []);
+  }, [ready, motionStopped]);
 
-  useEffect(() => {
-    if (size.width > 0 && size.height > 0) {
-      const timer = window.setTimeout(() => {
-        const globe = globeRef.current;
-        if (globe?.controls) {
-          const controls = globe.controls();
-          if (controls) {
-            controls.autoRotate = true;
-            controls.autoRotateSpeed = 0.85;
-            controls.update?.();
-          }
-        }
-      }, 600);
-      return () => window.clearTimeout(timer);
+  function rotateByKey(event) {
+    const globe = globeRef.current;
+    if (!globe) return;
+    if (event.key === ' ') {
+      event.preventDefault();
+      if (!event.repeat) setPaused(value => !value);
+      return;
     }
-  }, [size]);
+    const steps = { ArrowLeft: [0, -10], ArrowRight: [0, 10], ArrowUp: [10, 0], ArrowDown: [-10, 0] };
+    const step = steps[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const { lat, lng } = globe.pointOfView();
+    globe.pointOfView({ lat: Math.max(-50, Math.min(50, lat + step[0])), lng: lng + step[1] }, 0);
+  }
 
   const bgParticles = useMemo(() => {
     const rand = mulberry32(9001);
@@ -555,22 +567,22 @@ export default function CyberGlobe() {
         kind: 'endpoint',
         lat: a.startLat,
         lng: a.startLng,
-        color: a.color[0],
-        size: 0.42,
-        altitude: 0.024,
+        color: hero ? '#a5f9ff' : a.color[0],
+        size: hero ? 0.88 : 0.42,
+        altitude: hero ? 0.012 : 0.024,
       },
       {
         kind: 'endpoint',
         lat: a.endLat,
         lng: a.endLng,
-        color: a.color[0],
-        size: 0.36,
-        altitude: 0.022,
+        color: hero ? '#a5f9ff' : a.color[0],
+        size: hero ? 0.75 : 0.36,
+        altitude: hero ? 0.012 : 0.022,
       },
     ]);
 
     return [...bgParticles, ...landDots, ...endpoints];
-  }, [activeArcs, bgParticles]);
+  }, [activeArcs, bgParticles, hero]);
 
   const rings = useMemo(
     () =>
@@ -580,15 +592,16 @@ export default function CyberGlobe() {
         maxR: 1.22,
         propagationSpeed: 1.02,
         repeatPeriod: 3200,
-        color: rgbaAtAlpha(a.color[0], 0.28),
+        color: hero ? 'rgba(50, 207, 255, 0.4)' : rgbaAtAlpha(a.color[0], 0.28),
       })),
-    [activeArcs]
+    [activeArcs, hero]
   );
 
   useEffect(() => {
     if (!containerRef.current) return;
     const update = () => {
       const el = containerRef.current;
+      if (!el) return;
       setSize({
         width: Math.max(0, el.clientWidth || 0),
         height: Math.max(0, el.clientHeight || 0),
@@ -601,18 +614,22 @@ export default function CyberGlobe() {
   }, []);
 
   const handleGlobeReady = useCallback(() => {
+    let attempts = 0;
     const run = () => {
       const globe = globeRef.current;
+      if (!containerRef.current || attempts++ >= 30) return;
       if (!globe?.controls) {
         requestAnimationFrame(run);
         return;
       }
       applyGlobeVisualConfig(globe);
+      setReady(true);
 
       // Bounded mesh sync loop (polls up to 30 animation frames until surface mesh is mounted)
       let frames = 0;
       const maxFrames = 30;
       const checkMesh = () => {
+        if (globeRef.current !== globe) return;
         const done = syncEarthMesh(globe);
         if (!done && frames < maxFrames) {
           frames++;
@@ -624,56 +641,65 @@ export default function CyberGlobe() {
     queueMicrotask(run);
   }, [applyGlobeVisualConfig, syncEarthMesh]);
 
-  const globeYOffset = size.height > 0 ? Math.round(size.height * 0.022) : 0;
+  const globeYOffset = size.height > 0 ? Math.round(size.height * (hero ? 0.012 : 0.022)) : 0;
 
   return (
     <div ref={containerRef} className="absolute inset-0 z-0 h-full w-full">
-      {size.width > 0 && size.height > 0 ? (
-        <Globe
-          ref={globeRef}
-          animateIn={false}
-          waitForGlobeReady
-          width={size.width}
-          height={size.height}
-          globeOffset={[0, globeYOffset]}
-          backgroundColor="rgba(0,0,0,0)"
-          globeImageUrl={globeImageUrl}
-          bumpImageUrl={TEX_EARTH_TOPOLOGY}
-          showGraticules
-          globeCurvatureResolution={GLOBE_CURVATURE_RESOLUTION}
-          showAtmosphere
-          atmosphereColor="rgba(90, 225, 255, 0.52)"
-          atmosphereAltitude={0.21}
-          onGlobeReady={handleGlobeReady}
-          arcsData={activeArcs}
-          arcColor={(d) => d.color}
-          arcStartAltitude={() => 0.004}
-          arcEndAltitude={() => 0.004}
-          arcAltitude={() => null}
-          arcAltitudeAutoScale={0.38}
-          arcStroke={0.4}
-          arcCurveResolution={128}
-          arcCircularResolution={8}
-          arcDashLength={0.36}
-          arcDashGap={2.0}
-          arcDashInitialGap={(d) => d.dashPhase ?? 0}
-          arcDashAnimateTime={4400}
-          pointsData={points}
-          pointLat={(d) => d.lat}
-          pointLng={(d) => d.lng}
-          pointColor={(d) => d.color}
-          pointAltitude={(d) => d.altitude ?? 0.02}
-          pointRadius={(d) => d.size}
-          pointsMerge
-          ringsData={rings}
-          ringLat={(d) => d.lat}
-          ringLng={(d) => d.lng}
-          ringColor={(d) => d.color}
-          ringMaxRadius={(d) => d.maxR}
-          ringPropagationSpeed={(d) => d.propagationSpeed}
-          ringRepeatPeriod={(d) => d.repeatPeriod}
-        />
-      ) : null}
+      {hero && !ready && <img src="/globe-poster.webp" className="absolute inset-0 w-full h-full" alt="" />}
+      <div
+        className={hero ? 'globe-interactive h-full' + (ready ? '' : ' globe-starting') : 'h-full'}
+        role={hero ? 'group' : undefined}
+        aria-label={hero ? label : undefined}
+        tabIndex={hero && ready ? 0 : undefined}
+        onKeyDown={hero ? rotateByKey : undefined}
+      >
+        {size.width > 0 && size.height > 0 ? (
+          <Globe
+            ref={globeRef}
+            animateIn={false}
+            waitForGlobeReady
+            width={size.width}
+            height={size.height}
+            globeOffset={[0, globeYOffset]}
+            backgroundColor="rgba(0,0,0,0)"
+            globeImageUrl={TEX_EARTH_COLOR}
+            bumpImageUrl={TEX_EARTH_TOPOLOGY}
+            showGraticules
+            globeCurvatureResolution={GLOBE_CURVATURE_RESOLUTION}
+            showAtmosphere
+            atmosphereColor={hero ? '#4b99f6' : '#5ae1ff'}
+            atmosphereAltitude={hero ? 0.135 : 0.21}
+            onGlobeReady={handleGlobeReady}
+            arcsData={activeArcs}
+            arcColor={(d) => hero ? HERO_COLORS : d.color}
+            arcStartAltitude={() => 0.004}
+            arcEndAltitude={() => 0.004}
+            arcAltitude={() => null}
+            arcAltitudeAutoScale={hero ? 0.4 : 0.38}
+            arcStroke={hero ? 0.68 : 0.4}
+            arcCurveResolution={128}
+            arcCircularResolution={8}
+            arcDashLength={hero ? 0.56 : 0.36}
+            arcDashGap={hero ? 0.36 : 2.0}
+            arcDashInitialGap={(d) => d.dashPhase ?? 0}
+            arcDashAnimateTime={motionStopped ? 0 : hero ? 2400 : 4400}
+            pointsData={points}
+            pointLat={(d) => d.lat}
+            pointLng={(d) => d.lng}
+            pointColor={(d) => d.color}
+            pointAltitude={(d) => d.altitude ?? 0.02}
+            pointRadius={(d) => d.size}
+            pointsMerge
+            ringsData={motionStopped ? [] : rings}
+            ringLat={(d) => d.lat}
+            ringLng={(d) => d.lng}
+            ringColor={(d) => d.color}
+            ringMaxRadius={(d) => d.maxR}
+            ringPropagationSpeed={(d) => d.propagationSpeed}
+            ringRepeatPeriod={(d) => d.repeatPeriod}
+          />
+        ) : null}
+      </div>
     </div>
   );
 }
